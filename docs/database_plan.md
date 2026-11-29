@@ -4,7 +4,20 @@
 > **deploy security rules** ke Firebase Console (deadline test mode: 2026-12-03)
 > + uji skenario perangkat (multi-user, tamu→akun, ganti perangkat).
 >
-> **Log perubahan**: 2026-11-05 — Fase 5 (pembersihan arsitektur lama): hapus
+> **Log perubahan**: 2026-11-28 — Pembersihan & perbaikan konsistensi pasca-Fase 5:
+> (1) sinkronisasi `level`/`levelName`/`pointsToNextLevel` di `homeSummaryProvider`
+> mengikuti `userProgressProvider.totalPoints` (memastikan kartu level & kunci
+> avatar Level 2 selalu cocok dengan poin UI); (2) tambah definisi `login_streak_7`
+> ke `kBadges` + overlay progres streak login di `badgesProvider`; (3) perbaikan
+> `isDemoOrGuestProvider` agar mengenali akun demo Firebase berdasar email; (4)
+> `deleteEntry`/`restoreEntry` kini memicu `ProgressionService.recomputeAll()` &
+> invalidate `badgesProvider`; (5) `countByCategory` (Firestore + guest) kini
+> mengabaikan hasil `isUncertain`; (6) cache 5 detik + kueri rentang `created_at`
+> di `FirebaseHistoryRepository` untuk memangkas full-collection read; (7) simpan
+> hasil crop YOLO & scan di direktori dokumen persisten; (8) hapus dependensi
+> `firebase_storage` yang tidak dipakai, stub mati (`GuideScreen`,
+> `BadgeDetailScreen`), dan file `MainActivity.kt` orphan.
+> 2026-11-05 — Fase 5 (pembersihan arsitektur lama): hapus
 > SQLite (`lib/core/db/` — app_database, seeds, users_repository,
 > password_hasher — + `sqflite_history_repository`) dan `local_auth_repository`
 > + test keduanya (auth lokal tidak dipakai lagi sejak Fase 2); dependency

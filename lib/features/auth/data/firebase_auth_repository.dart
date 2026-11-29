@@ -22,13 +22,22 @@ import '../domain/auth_validators.dart';
 /// - email tidak terdaftar              -> 'Email dan kata sandi salah'
 /// - email terdaftar, password salah    -> 'Kata sandi salah'
 class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository(this._prefs, this._guestStore);
+  FirebaseAuthRepository(
+    this._prefs,
+    this._guestStore, {
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+  }) : _authOverride = auth,
+       _firestoreOverride = firestore;
 
   final SharedPreferences _prefs;
   final GuestProgressStore _guestStore;
+  final FirebaseAuth? _authOverride;
+  final FirebaseFirestore? _firestoreOverride;
 
-  FirebaseAuth get _auth => FirebaseAuth.instance;
-  FirebaseFirestore get _firestore => FirebaseFirestore.instance;
+  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
 
   @override
   Future<AppUser> login(String email, String password) async {

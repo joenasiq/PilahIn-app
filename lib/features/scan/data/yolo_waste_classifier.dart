@@ -275,9 +275,10 @@ class YoloWasteClassifier implements WasteClassifier {
       );
     }
 
-    // Thumbnail semua objek dalam 1x decode.
+    // Thumbnail semua objek dalam 1x decode, disimpan di direktori dokumen
+    // aplikasi agar tidak ikut terhapus oleh pembersihan cache OS.
     final timestamp = DateTime.now();
-    final tmpDir = (await getTemporaryDirectory()).path;
+    final cropDirPath = await _resolveCropDirectoryPath();
     final cropSpecs = <({int index, Rect box, String outPath})>[];
     for (var i = 0; i < detections.length; i++) {
       if (WasteType.fromLabelKey(labels[detections[i].classIndex]) == null) {
@@ -287,7 +288,7 @@ class YoloWasteClassifier implements WasteClassifier {
         index: i,
         box: detections[i].box,
         outPath:
-            '$tmpDir${Platform.pathSeparator}'
+            '$cropDirPath${Platform.pathSeparator}'
             'crop_${timestamp.millisecondsSinceEpoch}_$i.jpg',
       ));
     }
@@ -697,6 +698,17 @@ class YoloWasteClassifier implements WasteClassifier {
     _interpreter?.close();
     _interpreter = null;
     _loading = null;
+  }
+
+  static Future<String> _resolveCropDirectoryPath() async {
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}${Platform.pathSeparator}scan_crops');
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      return dir.path;
+    } catch (_) {
+      return (await getTemporaryDirectory()).path;
+    }
   }
 }
 

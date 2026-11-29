@@ -29,6 +29,8 @@ class FirebaseHomeRepository implements HomeRepository {
     final userData = userSnap.data() ?? const <String, dynamic>{};
     final points = (userData['total_points'] as int?) ?? 0;
     final streak = (userData['current_streak'] as int?) ?? 0;
+    final storedBest = (userData['best_streak'] as int?) ?? 0;
+    final bestStreak = storedBest > streak ? storedBest : streak;
 
     final badgesSnap =
         await _firestore.collection('users').doc(uid).collection('badges').get();
@@ -68,6 +70,7 @@ class FirebaseHomeRepository implements HomeRepository {
       points: points,
       pointsToNextLevel: next != null ? next - points : 0,
       streakDays: streak,
+      bestStreakDays: bestStreak,
       unlockedBadges: unlockedBadges,
       totalBadges: kBadges.length,
       dailyMissions: dailyMissions,
