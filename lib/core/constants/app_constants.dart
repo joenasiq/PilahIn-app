@@ -27,6 +27,7 @@ class AppConstants {
   static const String keyClaimedBadgesPrefix = 'claimed_badges';
   static const String keyClaimedMissionsPrefix = 'claimed_missions';
   static const String keyMissionPointsPrefix = 'mission_points';
+  static const String keyCustomizationPrefix = 'profile_customization_v1';
   static const String loginStreakBadgeId = 'login_streak_7';
 
   // Demo Flags

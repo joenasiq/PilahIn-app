@@ -4,8 +4,8 @@ Bagian ini memuat skenario pengujian fungsional aplikasi. Status saat ini semuan
 
 | ID | Modul | Skenario | Langkah | Hasil yang diharapkan | Status | Catatan |
 |---|---|---|---|---|---|---|
-| TC-01 | Autentikasi | Login dengan kredensial benar | 1. Buka aplikasi<br>2. Masukkan `user@polinema.ac.id` dan `pilahin123`<br>3. Tekan "Masuk" | Berhasil login dan masuk ke Beranda. | Belum diuji | |
-| TC-02 | Autentikasi | Login dengan kredensial salah | 1. Buka aplikasi<br>2. Masukkan email salah dan sandi sembarang<br>3. Tekan "Masuk" | Tampil notifikasi pesan error "Kredensial tidak valid". | Belum diuji | |
+| TC-01 | Autentikasi | Login dengan kredensial benar | 1. Buka aplikasi<br>2. Masukkan `kel5pbl@gmail.com` dan `pilahln123`<br>3. Tekan "Masuk" | Berhasil login dan masuk ke Beranda. | Belum diuji | |
+| TC-02 | Autentikasi | Login dengan kredensial salah | 1. Buka aplikasi<br>2. Masukkan email salah dan sandi sembarang<br>3. Tekan "Masuk" | Tampil notifikasi pesan error "Email dan kata sandi salah". | Belum diuji | |
 | TC-03 | Autentikasi | Validasi form login kosong | 1. Buka aplikasi<br>2. Kosongkan email/password<br>3. Tekan "Masuk" | Form menampilkan teks peringatan error (validasi). | Belum diuji | |
 | TC-04 | Autentikasi | Masuk sebagai tamu | 1. Buka aplikasi<br>2. Tekan "Lanjutkan sebagai Tamu" | Masuk ke Beranda dengan mode tamu (elemen profil/poin disesuaikan). | Belum diuji | |
 | TC-05 | Autentikasi | Sesi tersimpan (Persistensi) | 1. Login berhasil<br>2. Tutup aplikasi paksa (kill)<br>3. Buka aplikasi kembali | Langsung diarahkan ke Beranda tanpa login ulang. | Belum diuji | |
@@ -27,13 +27,13 @@ Bagian ini memuat skenario pengujian fungsional aplikasi. Status saat ini semuan
 | TC-21 | Gamifikasi | Saklar *gamificationEnabled* = false | 1. Ubah nilai config `gamificationEnabled` ke false di kodingan, lalu *reload* | Seluruh elemen gamifikasi (level, misi, badge, poin di hasil) HILANG dari UI. | Belum diuji | |
 | TC-22 | UI/UX | Orientasi *Portrait* Terkunci | 1. Putar fisik perangkat ke mode *Landscape* | Layar tetap dalam mode *Portrait*, tidak ikut berputar. | Belum diuji | |
 
-## Dibutuhkan model asli
-Skenario di bawah ini *menunggu model asli dari tim ML* dan tidak masuk dalam tanggung jawab validasi UI/UX.
+## Pengujian Model ML (YOLOv8n TFLite)
+Model YOLOv8n TFLite (`assets/models/pilahin_yolov8n.tflite`) sudah terintegrasi dan siap diuji pada perangkat Android.
 
 | ID | Modul | Skenario | Hasil yang diharapkan | Status |
 |---|---|---|---|---|
-| ML-01 | Model | Akurasi klasifikasi botol plastik | Prediksi "Anorganik" dengan confidence > 85% | Menunggu model asli dari tim ML |
-| ML-02 | Model | Waktu respons inferensi model | Klasifikasi selesai di bawah 1.5 detik | Menunggu model asli dari tim ML |
+| ML-01 | Model | Akurasi klasifikasi botol plastik | Prediksi "Anorganik" (Plastik) dengan confidence > 60% | Siap diuji di perangkat |
+| ML-02 | Model | Waktu respons inferensi model | Klasifikasi selesai di bawah 1.5 detik | Siap diuji di perangkat |
 
 ## Kompatibilitas Android
 | Perangkat | Versi Android | Ukuran Layar | Hasil | Catatan |

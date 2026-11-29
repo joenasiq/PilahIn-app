@@ -78,7 +78,7 @@ class GuestHistoryRepository implements HistoryRepository {
   Future<Map<WasteCategory, int>> countByCategory({String? userId}) async {
     final list = (userId != null && userId != 'guest_id')
         ? const <HistoryEntry>[]
-        : _all;
+        : _all.where((e) => !e.isUncertain);
     return {
       WasteCategory.organik:
           list.where((e) => e.category == WasteCategory.organik).length,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../gamification/domain/reference_data.dart';
 import '../../domain/home_summary.dart';
 
 class LevelCard extends StatelessWidget {
@@ -9,8 +10,14 @@ class LevelCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isMaxLevel =
+        summary.level >= kLevels.last.level && summary.pointsToNextLevel <= 0;
     final totalPoints = summary.points + summary.pointsToNextLevel;
-    final progress = totalPoints > 0 ? (summary.points / totalPoints).clamp(0.0, 1.0) : 0.0;
+    final progress = isMaxLevel
+        ? 1.0
+        : (totalPoints > 0
+            ? (summary.points / totalPoints).clamp(0.0, 1.0)
+            : 0.0);
     final progressPercent = (progress * 100).toInt();
 
     return Container(
@@ -192,7 +199,9 @@ class LevelCard extends StatelessWidget {
                     ),
                     Expanded(
                       child: Text(
-                        '${summary.pointsToNextLevel} Poin menuju Level ${summary.level + 1}',
+                        isMaxLevel
+                            ? 'Level Maksimal Tercapai'
+                            : '${summary.pointsToNextLevel} Poin menuju Level ${summary.level + 1}',
                         textAlign: TextAlign.end,
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.8),
@@ -241,7 +250,9 @@ class LevelCard extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    '$progressPercent% Menuju Level Berikutnya',
+                    isMaxLevel
+                        ? 'Level Maksimal'
+                        : '$progressPercent% Menuju Level Berikutnya',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.65),
                       fontSize: 10.5,
