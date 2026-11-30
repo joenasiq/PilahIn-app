@@ -14,7 +14,7 @@ import '../../features/result/presentation/guidance_screen.dart';
 import '../../features/history/presentation/history_screen.dart';
 import '../../features/scan/domain/classification_result.dart';
 import '../../features/gamification/presentation/mission_screen.dart';
-import '../../features/gamification/presentation/badge_detail_screen.dart';
+import '../../features/profile/presentation/profile_customization_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -95,12 +95,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RegisterScreen(),
       ),
 
-      // Rute tanpa bottom nav (layar detail yang benar-benar fullscreen, jika ada)
-      GoRoute(
-        path: '/badge-detail',
-        builder: (context, state) => const BadgeDetailScreen(),
-      ),
-
       // Rute dengan bottom nav
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -157,6 +151,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'misi', // /profile/misi
                     builder: (context, state) => const MissionScreen(),
+                  ),
+                  GoRoute(
+                    path: 'kustomisasi', // /profile/kustomisasi
+                    builder: (context, state) =>
+                        const ProfileCustomizationScreen(),
                   ),
                 ],
               ),

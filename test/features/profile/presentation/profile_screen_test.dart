@@ -87,9 +87,19 @@ void main() {
     Uint8List? avatarBytes,
     bool overrideAvatarBytes = true,
   }) async {
+    final targetLevelInfo = kLevels.firstWhere(
+      (lvl) => lvl.level == level,
+      orElse: () => kLevels.first,
+    );
+    final userId = isGuest ? AppConstants.guestUserId : AppConstants.demoUserId;
     SharedPreferences.setMockInitialValues({
       AppConstants.keyIsGuest: isGuest,
       if (!isGuest) AppConstants.keyUserSession: 'mock_token',
+      // Sinkronkan poin dinamis dengan target level uji saat riwayat kosong,
+      // karena homeSummaryProvider kini menghitung level dari total poin nyata.
+      if (!isGuest && repo.entries.isEmpty && targetLevelInfo.minPoints > 0)
+        '${AppConstants.keyMissionPointsPrefix}_$userId':
+            targetLevelInfo.minPoints,
     });
     final prefs = await SharedPreferences.getInstance();
 
