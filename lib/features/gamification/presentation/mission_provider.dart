@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/presentation/auth_controller.dart';
 import '../../history/presentation/history_provider.dart';
+import '../../profile/presentation/profile_customization_provider.dart';
 import '../data/mission_service.dart';
 import '../data/points_ledger_service.dart';
 import '../domain/mission.dart';
@@ -61,6 +62,15 @@ Future<MissionClaimResult> claimMission(
     ref.invalidate(weeklyMissionsProvider);
     ref.invalidate(featuredDailyMissionProvider);
     ref.invalidate(userProgressProvider);
+    if (mission.periode == 'harian') {
+      try {
+        await ref
+            .read(profileCustomizationProvider.notifier)
+            .markDailyQuestCompleted();
+      } catch (_) {
+        // Kegagalan sinkronisasi kustomisasi tidak boleh mengganggu klaim misi.
+      }
+    }
   }
   return result;
 }

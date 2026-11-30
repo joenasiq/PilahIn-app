@@ -48,8 +48,9 @@ class ScanState {
 }
 
 class ScanController extends Notifier<ScanState> {
-  late final ScanCameraService _cameraService;
-  late final GalleryPickerService _galleryService;
+  // Sengaja bukan `late final` agar aman bila provider mengalami rebuild.
+  late ScanCameraService _cameraService;
+  late GalleryPickerService _galleryService;
 
   @override
   ScanState build() {
@@ -118,9 +119,8 @@ class ScanController extends Notifier<ScanState> {
       }
       state = state.copyWith(
         status: ScanStatus.ready,
-        isFlashOn: false, 
+        isFlashOn: false,
       );
-      state = state.copyWith(status: ScanStatus.ready);
       return path;
     } catch (e) {
       state = state.copyWith(

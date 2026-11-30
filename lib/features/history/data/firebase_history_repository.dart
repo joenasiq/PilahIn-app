@@ -16,8 +16,13 @@ import '../domain/history_repository.dart';
 /// - `HistoryEntry.id` (int, dipakai UI untuk hapus/restore) adalah posisi
 ///   urut saat list dimuat (terbaru dulu). Pemetaan intId -> docId
 ///   disimpan di [_docIdsByIntId]; bila basi, [delete] memuat ulang.
+/// - Cache singkat di memori ([_cacheTtl]) mencegah beberapa kueri agregasi
+///   beruntun (mis. `historyStatsProvider`) mengunduh seluruh koleksi `scans`
+///   berkali-kali, dan langsung dibersihkan pada tiap mutasi.
 class FirebaseHistoryRepository implements HistoryRepository {
   FirebaseHistoryRepository(this._firestore, {required this._uid});
+
+  static const Duration _cacheTtl = Duration(seconds: 5);
 
   final FirebaseFirestore _firestore;
   final String _uid;
@@ -26,6 +31,23 @@ class FirebaseHistoryRepository implements HistoryRepository {
       _firestore.collection('users').doc(_uid).collection('scans');
 
   final Map<int, String> _docIdsByIntId = {};
+  List<HistoryEntry>? _cachedAll;
+  DateTime? _cachedAt;
+
+  bool get _hasFreshCache =>
+      _cachedAll != null &&
+      _cachedAt != null &&
+      DateTime.now().difference(_cachedAt!) < _cacheTtl;
+
+  void _invalidateCache() {
+    _cachedAll = null;
+    _cachedAt = null;
+  }
+
+  Future<List<HistoryEntry>> _getAllCached() async {
+    if (_hasFreshCache) return _cachedAll!;
+    return getAll();
+  }
 
   @override
   Future<void> add(HistoryEntry entry) async {
@@ -33,6 +55,7 @@ class FirebaseHistoryRepository implements HistoryRepository {
     // gambar, jadi disanitasi (deterministik -> idempotency terjaga).
     final doc = _scans.doc(sanitizeScanDocId(entry.scanKey));
     await doc.set(_toData(entry), SetOptions(merge: true));
+    _invalidateCache();
   }
 
   @override
@@ -52,6 +75,11 @@ class FirebaseHistoryRepository implements HistoryRepository {
       _docIdsByIntId[i + 1] = doc.id;
       entries.add(_fromDoc(doc, id: i + 1));
     }
+
+    if (category == null) {
+      _cachedAll = List.unmodifiable(entries);
+      _cachedAt = DateTime.now();
+    }
     return entries;
   }
 
@@ -65,6 +93,7 @@ class FirebaseHistoryRepository implements HistoryRepository {
       if (docId == null) return;
     }
     await _scans.doc(docId).delete();
+    _invalidateCache();
   }
 
   @override
@@ -72,21 +101,25 @@ class FirebaseHistoryRepository implements HistoryRepository {
     // Pulihkan berdasarkan scanKey (doc ID = scanKey tersanitasi).
     final doc = _scans.doc(sanitizeScanDocId(entry.scanKey));
     await doc.set(_toData(entry), SetOptions(merge: true));
+    _invalidateCache();
   }
 
   @override
   Future<int> count({String? userId}) async {
-    final snapshot = await _scans.get();
-    return snapshot.docs.length;
+    final all = await _getAllCached();
+    return all.length;
   }
 
   @override
   Future<Map<WasteCategory, int>> countByCategory({String? userId}) async {
-    final snapshot = await _scans.get();
+    final all = await _getAllCached();
     var organik = 0;
     var anorganik = 0;
-    for (final doc in snapshot.docs) {
-      if (doc.data()['category'] == 'organik') {
+    for (final e in all) {
+      // Hanya hasil valid (!isUncertain) yang masuk statistik kategori —
+      // konsisten dengan countByWasteType dan FakeHistoryRepository.
+      if (e.isUncertain) continue;
+      if (e.category == WasteCategory.organik) {
         organik++;
       } else {
         anorganik++;
@@ -104,23 +137,33 @@ class FirebaseHistoryRepository implements HistoryRepository {
     required DateTime start,
     required DateTime end,
   }) async {
-    // [start] inklusif, [end] eksklusif; diurutkan terlama dulu (konsisten
-    // dengan versi SQLite: created_at ASC).
-    final all = await getAll();
-    return all
-        .where((e) =>
-            !e.createdAt.isBefore(start) && e.createdAt.isBefore(end))
-        .toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    // [start] inklusif, [end] eksklusif; diurutkan terlama dulu (created_at ASC).
+    if (_hasFreshCache) {
+      return _cachedAll!
+          .where((e) =>
+              !e.createdAt.isBefore(start) && e.createdAt.isBefore(end))
+          .toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    }
+
+    // Kueri rentang satu field (`created_at`) tidak memerlukan composite index.
+    final snapshot = await _scans
+        .where('created_at',
+            isGreaterThanOrEqualTo: start.millisecondsSinceEpoch)
+        .where('created_at', isLessThan: end.millisecondsSinceEpoch)
+        .orderBy('created_at')
+        .get();
+    return [
+      for (var i = 0; i < snapshot.docs.length; i++)
+        _fromDoc(snapshot.docs[i], id: i + 1),
+    ];
   }
 
   @override
   Future<Map<WasteType, int>> countByWasteType({String? userId}) async {
-    final all = await getAll();
+    final all = await _getAllCached();
     final counts = <WasteType, int>{};
     for (final e in all) {
-      // Hanya hasil valid (is_uncertain=0) & jenis dikenal — konsisten
-      // dengan versi SQLite.
       if (e.isUncertain) continue;
       final type = e.wasteType;
       if (type == null) continue;
@@ -131,7 +174,7 @@ class FirebaseHistoryRepository implements HistoryRepository {
 
   @override
   Future<int> sumPointsEarned({String? userId}) async {
-    final all = await getAll();
+    final all = await _getAllCached();
     var total = 0;
     for (final e in all) {
       total += e.pointsEarned;
@@ -145,15 +188,16 @@ class FirebaseHistoryRepository implements HistoryRepository {
     required WasteType wasteType,
     required DateTime day,
   }) async {
-    final all = await getAll();
-    // Jendela satu hari lokal (konsisten dengan versi SQLite).
+    // Jendela satu hari lokal: pakai kueri rentang agar tidak mengunduh
+    // seluruh riwayat saat cache kosong (mis. di loop multi-objek).
     final start = DateTime(day.year, day.month, day.day);
     final end = start.add(const Duration(days: 1));
-    return all.any((e) =>
-        !e.isUncertain &&
-        e.wasteType == wasteType &&
-        !e.createdAt.isBefore(start) &&
-        e.createdAt.isBefore(end));
+    final dayEntries = await getBetween(
+      userId: userId,
+      start: start,
+      end: end,
+    );
+    return dayEntries.any((e) => !e.isUncertain && e.wasteType == wasteType);
   }
 
   Map<String, dynamic> _toData(HistoryEntry entry) {
@@ -165,7 +209,7 @@ class FirebaseHistoryRepository implements HistoryRepository {
 
   HistoryEntry _fromDoc(DocumentSnapshot<Map<String, dynamic>> doc,
       {required int id}) {
-    final data = doc.data()!;
+    final data = Map<String, dynamic>.from(doc.data()!);
     data['id'] = id;
     data['user_id'] ??= _uid;
     return HistoryEntry.fromMap(data);

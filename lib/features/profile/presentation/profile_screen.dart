@@ -20,8 +20,11 @@ import '../../history/presentation/history_provider.dart';
 import '../../scan/domain/waste_category.dart';
 import '../data/avatar_cropper.dart';
 import '../data/avatar_service.dart';
+import '../domain/profile_customization.dart';
 import 'avatar_crop_screen.dart';
 import 'avatar_photo_viewer.dart';
+import 'profile_customization_provider.dart';
+import 'widgets/profile_cosmetic_widgets.dart';
 
 class DonutData {
   final int organic;
@@ -83,6 +86,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     final homeState = ref.watch(homeSummaryProvider);
     final statsAsync = ref.watch(historyStatsProvider);
     final progressAsync = ref.watch(userProgressProvider);
+    final customization = ref.watch(profileCustomizationProvider).value;
     final isGuest = user?.isGuest ?? true;
 
     return Scaffold(
@@ -114,7 +118,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       body: SingleChildScrollView(
         child: Column(
           children: [
-            _buildHeader(theme, user, homeState.value),
+            _buildHeader(theme, user, homeState.value, customization),
             const SizedBox(height: 22),
 
             if (AppConstants.gamificationEnabled &&
@@ -176,155 +180,127 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     );
   }
 
-  Widget _buildHeader(ThemeData theme, AppUser? user, dynamic summary) {
+  Widget _buildHeader(
+    ThemeData theme,
+    AppUser? user,
+    dynamic summary,
+    ProfileCustomizationSnapshot? customization,
+  ) {
     final name = user?.displayName ?? 'Tamu';
     final email = user?.email ?? '';
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
     final isGuest = user?.isGuest ?? true;
     final level = (summary?.level as int?) ?? 1;
     final isAvatarUnlocked = level >= AppConstants.avatarUnlockLevel;
+    final activeBannerId = AppConstants.gamificationEnabled
+        ? customization?.activeBannerId
+        : null;
+    final activeBorderId = AppConstants.gamificationEnabled
+        ? customization?.activeBorderId
+        : null;
+    final equippedTitle = AppConstants.gamificationEnabled
+        ? customization?.equippedTitle
+        : null;
 
-    return Container(
-      width: double.infinity,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF064E3B), Color(0xFF022C22)],
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(32),
-          bottomRight: Radius.circular(32),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0xFF064E3B),
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // Lingkaran dekoratif latar belakang
-          Positioned(
-            right: -25,
-            top: -15,
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.06),
+    return ProfileBannerBackground(
+      bannerId: activeBannerId,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        child: Column(
+          children: [
+            // Avatar Modern (bisa diketuk untuk ganti foto bila login
+            // dan sudah mencapai level minimum)
+            _buildAvatar(
+              user,
+              isGuest: isGuest,
+              initial: initial,
+              isUnlocked: isAvatarUnlocked,
+              level: level,
+              points: (summary?.points as int?) ?? 0,
+              borderId: activeBorderId,
+            ),
+            const SizedBox(height: 12),
+
+            // Nama Pengguna
+            Text(
+              name,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+                letterSpacing: -0.3,
               ),
             ),
-          ),
-          Positioned(
-            left: -30,
-            bottom: -20,
-            child: Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.04),
+
+            // Gelar (Title) dari badge yang dipasang pengguna.
+            if (equippedTitle != null) ...[
+              const SizedBox(height: 7),
+              ProfileTitleChip(title: equippedTitle, onDark: true),
+            ],
+
+            const SizedBox(height: 5),
+            Text(
+              isGuest
+                  ? 'Simpan aktivitasmu dengan masuk ke akun'
+                  : 'Terima kasih sudah memilah hari ini',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.white.withValues(alpha: 0.72),
               ),
             ),
-          ),
 
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-            child: Column(
-              children: [
-                // Avatar Modern (bisa diketuk untuk ganti foto bila login
-                // dan sudah mencapai level minimum)
-                _buildAvatar(
-                  user,
-                  isGuest: isGuest,
-                  initial: initial,
-                  isUnlocked: isAvatarUnlocked,
-                  level: level,
-                  points: (summary?.points as int?) ?? 0,
+            if (email.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                email,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Colors.white.withValues(alpha: 0.82),
                 ),
-                const SizedBox(height: 12),
+              ),
+            ],
 
-                // Nama Pengguna
-                Text(
-                  name,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: -0.3,
+            // Badge Level
+            if (AppConstants.gamificationEnabled && summary != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.3),
                   ),
                 ),
-
-                const SizedBox(height: 5),
-                Text(
-                  isGuest
-                      ? 'Simpan aktivitasmu dengan masuk ke akun'
-                      : 'Terima kasih sudah memilah hari ini',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Colors.white.withValues(alpha: 0.72),
-                  ),
-                ),
-
-                if (email.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    email,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: Colors.white.withValues(alpha: 0.82),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.shield_rounded,
+                      size: 14,
+                      color: Color(0xFFFBBF24),
                     ),
-                  ),
-                ],
-
-                // Badge Level
-                if (AppConstants.gamificationEnabled && summary != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.3),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Level ${summary.level}: ${summary.levelName}',
+                      style: const TextStyle(
+                        color: Color(0xFFECFDF5),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.shield_rounded,
-                          size: 14,
-                          color: Color(0xFFFBBF24),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Level ${summary.level}: ${summary.levelName}',
-                          style: const TextStyle(
-                            color: Color(0xFFECFDF5),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -335,6 +311,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     required bool isUnlocked,
     required int level,
     required int points,
+    String? borderId,
   }) {
     final photoUrl = user?.photoUrl?.trim();
     final hasPhoto = !isGuest && photoUrl != null && photoUrl.isNotEmpty;
@@ -350,21 +327,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFBBF24), Color(0xFF34D399)],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
+          ProfileAvatarFrame(
+            borderId: borderId,
             child: CircleAvatar(
               radius: 38,
               backgroundColor: Colors.white,
@@ -1499,6 +1463,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 onTap: () {
                   try {
                     context.push('/profile/misi');
+                  } catch (_) {}
+                },
+              ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: Colors.grey.shade100,
+                indent: 64,
+              ),
+              _buildMenuItem(
+                icon: Icons.palette_rounded,
+                iconColor: const Color(0xFF7C3AED),
+                iconBgColor: const Color(0xFFEDE9FE),
+                label: 'Kustomisasi Profil',
+                subtitle: 'Atur border, banner, & gelar profil',
+                onTap: () {
+                  try {
+                    context.push('/profile/kustomisasi');
                   } catch (_) {}
                 },
               ),

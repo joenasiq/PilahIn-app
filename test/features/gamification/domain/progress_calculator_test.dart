@@ -234,7 +234,15 @@ void main() {
   });
 
   group('level', () {
-    test('levelForPoints memilih level tertinggi yang ambangnya tercapai', () {
+    test('levelStepExp mengikuti rumus 5 * (10 + L + floor(L/10))', () {
+      expect(levelStepExp(6), 80); // 5 * (10 + 6 + 0)
+      expect(levelStepExp(10), 105); // 5 * (10 + 10 + 1)
+      expect(levelStepExp(20), 160); // 5 * (10 + 20 + 2)
+      expect(levelStepExp(50), 325); // 5 * (10 + 50 + 5)
+    });
+
+    test('levelForPoints memilih level tertinggi yang ambangnya tercapai (1..50)', () {
+      expect(kLevels.length, kMaxLevel);
       expect(levelForPoints(0).name, 'Pemilah Pemula');
       expect(levelForPoints(299).level, 1);
       expect(levelForPoints(300).name, 'Juru Kompos');
@@ -242,16 +250,22 @@ void main() {
       expect(levelForPoints(700).name, 'Penyelamat Bumi');
       expect(levelForPoints(1000).name, 'Duta Daur Ulang');
       expect(levelForPoints(2000).name, 'Dewa Ekosistem');
-      expect(levelForPoints(99999).level, 5);
+      expect(levelForPoints(2080).level, 6);
+      expect(levelForPoints(2455).level, 10);
+      expect(levelForPoints(11074).level, 49);
+      expect(levelForPoints(11075).level, 50);
+      expect(levelForPoints(11075).name, 'Legenda Ekosistem');
+      expect(levelForPoints(99999).level, 50);
     });
 
-    test('nextLevelMinPoints = ambang level berikutnya, null di level maks',
+    test('nextLevelMinPoints = ambang level berikutnya, null di level maks (50)',
         () {
       expect(nextLevelMinPoints(0), 300);
       expect(nextLevelMinPoints(300), 700);
       expect(nextLevelMinPoints(999), 1000);
-      expect(nextLevelMinPoints(2000), isNull);
-      expect(nextLevelMinPoints(5000), isNull);
+      expect(nextLevelMinPoints(2000), 2080);
+      expect(nextLevelMinPoints(11075), isNull);
+      expect(nextLevelMinPoints(50000), isNull);
     });
   });
 
