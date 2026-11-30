@@ -12,6 +12,7 @@ import '../../scan/domain/waste_category.dart';
 import '../data/guidance_content.dart';
 import '../data/guidance_media.dart';
 import 'widgets/guidance_video_card.dart';
+import '../../../core/waste/waste_types.dart';
 
 /// Layar Panduan Pengolahan Sampah per jenis sampah.
 class GuidanceScreen extends ConsumerWidget {
@@ -119,16 +120,22 @@ class GuidanceScreen extends ConsumerWidget {
 
                   // Media & Langkah-langkah
                   mediaAsync.when(
-                    data: (media) =>
-                        _buildGuidanceStepsWithMedia(context, guidance, media),
+                    data: (media) => _buildGuidanceStepsWithMedia(
+                      context,
+                      wasteType,
+                      guidance,
+                      media,
+                    ),
                     loading: () => _buildGuidanceStepsWithMedia(
                       context,
+                      wasteType,
                       guidance,
                       const GuidanceMedia(),
                       isLoadingMedia: true,
                     ),
                     error: (error, stackTrace) => _buildGuidanceStepsWithMedia(
                       context,
+                      wasteType,
                       guidance,
                       const GuidanceMedia(),
                     ),
@@ -370,18 +377,20 @@ class GuidanceScreen extends ConsumerWidget {
   /// Langkah-langkah Pengolahan Lengkap dengan Slot Media
   Widget _buildGuidanceStepsWithMedia(
     BuildContext context,
+    WasteType wasteType,
     WasteGuidance guidance,
     GuidanceMedia media, {
     bool isLoadingMedia = false,
   }) {
+    final youtubeVideo = GuidanceContent.getYoutubeVideo(wasteType);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Kartu Video Panduan di bagian atas
-        if (media.hasVideo)
+          if (youtubeVideo != null)
           GuidanceVideoCard(
-            videoPath: media.videoPath!,
-            posterPath: media.posterPath,
+            videoId: youtubeVideo.videoId,
+            title: youtubeVideo.title,
           )
         else if (AppConstants.showMediaPlaceholders)
           _buildVideoPlaceholder()
