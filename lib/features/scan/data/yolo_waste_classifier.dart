@@ -15,13 +15,14 @@ import '../../../core/waste/waste_types.dart';
 import '../domain/classification_result.dart';
 import '../domain/waste_classifier.dart';
 
-/// Klasifikasi sampah multi-objek memakai YOLOv8n V4 TFLite
+/// Klasifikasi sampah multi-objek (3+ objek andal) memakai YOLOv8n V4 TFLite
 /// (Domain-Adapted 3:4 Portrait & Transparency Optimized).
 ///
-/// Alur: decode + letterbox RGB(114,114,114) 640x640 (isolate) -> 1x inferensi ->
-/// evaluasi 8400 anchor (raw V4 + Guarded Transparency Assist) ->
-/// same-class merge -> class-agnostic spatial NMS ->
-/// (opsional) 1x inferensi pada zona kosong >= 45% di luar objek utama -> kalibrasi.
+/// Alur: decode + letterbox RGB(114,114,114) 640x640 (isolate) -> Pass 1 ->
+/// evaluasi 8400 anchor (Dual-Tier Primary/Secondary + Guarded Transparency
+/// Assist) -> Same-Class Merge ketat -> Box-Relative Class-Agnostic NMS ->
+/// (jika 1-2 objek) Pass 2 Multi-Region Residual Scan (maks 2 crop, 1x decode)
+/// -> Global Merge + NMS -> Kalibrasi jujur.
 ///
 /// Input  : [1, 3, 640, 640] (NCHW) atau [1, 640, 640, 3] (NHWC), Float32 0..1.
 /// Output : [1, 16, 8400] atau [1, 8400, 16] -> 4 bbox (xc, yc, w, h) + 12 skor.
@@ -30,14 +31,22 @@ class YoloWasteClassifier implements WasteClassifier {
   static const String labelsAsset = 'assets/models/labels.txt';
   static const int inputSize = 640;
 
-  // --- Evaluasi anchor (selaras validasi V4: conf=0.20, iou=0.45, agnostic_nms=True) ---
+  // --- Evaluasi anchor (selaras validasi V4: conf=0.20, agnostic_nms=True) ---
   static const double minRawScore = 0.20;
+  static const double pass2MinRawScore = 0.18;
   static const double clothesFactor = 0.90;
   static const double paperOverCardboardRatio = 0.45;
-  static const double minBoxSide = 0.04;
+  static const double minBoxSide = 0.025;
+  static const double minBoxArea = 0.0012;
   static const double giantBoxArea = 0.80;
   static const double giantBoxPenalty = 0.55;
-  static const int maxCandidates = 120;
+  static const int maxCandidates = 150;
+
+  // --- Dual-Tier Secondary Multi-Object Candidate (aman negative background) ---
+  static const double secondaryMinRawScore = 0.13;
+  static const double secondaryMinDominance = 2.2;
+  static const double secondaryMinShare = 0.40;
+  static const double secondaryMaxPrimaryIou = 0.15;
 
   // --- Guarded Transparency Assist (konservatif agar negative background bersih) ---
   static const double assistMinScore = 0.05;
@@ -54,31 +63,34 @@ class YoloWasteClassifier implements WasteClassifier {
     'brown-glass',
   };
 
-  // --- Tahap A: Same-class merge ---
-  static const double mergeIou = 0.12;
-  static const double mergeContainment = 0.45;
-  static const double mergeEdgeGap = 0.05;
+  // --- Tahap A: Same-class merge (ketat agar 2 objek sekelas tidak melebur) ---
+  static const double mergeIou = 0.30;
+  static const double mergeContainment = 0.65;
+  static const double mergeCenterDiagRatio = 0.40;
   static const double mergeMaxArea = 0.65;
 
-  // --- Tahap B: Class-agnostic spatial NMS ---
-  static const double nmsIou = 0.42;
-  static const double nmsContainment = 0.55;
-  static const double nmsCenterDist = 0.16;
+  // --- Tahap B: Box-Relative Class-Agnostic Spatial NMS ---
+  static const double nmsIou = 0.48;
+  static const double nmsContainment = 0.72;
+  static const double nmsCenterDiagRatio = 0.32;
   static const int maxDetections = 5;
 
   // --- Kalibrasi jujur ---
   static const double confidentEffectiveScore = 0.22;
 
-  // --- Tahap C: Targeted unoccupied-zone assist ---
-  static const double zoneMinEffectiveScore = 0.22;
-  static const double zoneMaxIou = 0.12;
-  static const double zoneMargin = 0.04;
-  static const double zoneMinSize = 0.45;
+  // --- Tahap C: Multi-Region Residual Scan (Pass 2, maks 2 crop) ---
+  static const double residualMinSide = 0.32;
+  static const double residualContextPad = 0.025;
+  static const double residualMaxCoverage = 0.20;
+  static const int maxResidualZones = 2;
 
   Interpreter? _interpreter;
   List<String>? _labels;
   Future<void>? _loading;
   bool _channelsFirst = true;
+
+  /// Buffer output yang dipakai ulang lintas inferensi untuk meminimalkan alokasi GC.
+  Float32List? _outputScratch;
 
   Future<void> _ensureLoaded() {
     return _loading ??= _load().catchError((Object e) {
@@ -106,9 +118,9 @@ class YoloWasteClassifier implements WasteClassifier {
     _interpreter = interpreter;
   }
 
-  /// Satu kali inferensi. Hasil disalin sekali ke Float32List milik Dart agar
-  /// aman dari penimpaan oleh inferensi berikutnya, lalu dipecah per atribut
-  /// tanpa alokasi tambahan (sublistView).
+  /// Satu kali inferensi menggunakan scratch buffer yang dipakai ulang.
+  /// Penting: hasil harus selesai diekstrak menjadi `YoloDetection` sebelum
+  /// pemanggilan `_infer` berikutnya.
   List<List<double>> _infer(
     Float32List input, {
     required int numAttrs,
@@ -122,15 +134,21 @@ class YoloWasteClassifier implements WasteClassifier {
     interpreter.invoke();
 
     final bytes = interpreter.getOutputTensor(0).data;
-    final raw = Float32List.fromList(
-      bytes.buffer.asFloat32List(bytes.offsetInBytes, numAttrs * numAnchors),
+    final totalFloats = numAttrs * numAnchors;
+    final scratch =
+        (_outputScratch != null && _outputScratch!.length == totalFloats)
+        ? _outputScratch!
+        : (_outputScratch = Float32List(totalFloats));
+    scratch.setAll(
+      0,
+      bytes.buffer.asFloat32List(bytes.offsetInBytes, totalFloats),
     );
 
     if (outputChannelsFirst) {
       return List<List<double>>.generate(
         numAttrs,
         (attr) => Float32List.sublistView(
-          raw,
+          scratch,
           attr * numAnchors,
           (attr + 1) * numAnchors,
         ),
@@ -140,7 +158,7 @@ class YoloWasteClassifier implements WasteClassifier {
     return List<List<double>>.generate(numAttrs, (attr) {
       final row = Float32List(numAnchors);
       for (var a = 0; a < numAnchors; a++) {
-        row[a] = raw[a * numAttrs + attr];
+        row[a] = scratch[a * numAttrs + attr];
       }
       return row;
     }, growable: false);
@@ -163,10 +181,10 @@ class YoloWasteClassifier implements WasteClassifier {
 
     final total = Stopwatch()..start();
 
-    // Langkah 1: decode + bakeOrientation + letterbox RGB(114,114,114) di isolate.
+    // Pass 1: decode + bakeOrientation + letterbox RGB(114,114,114) di isolate.
     final prepWatch = Stopwatch()..start();
     final tile = await Isolate.run(
-      () => _preprocess(imagePath, channelsFirst, 0.0, 0.0, 1.0, 1.0),
+      () => _preprocessSingle(imagePath, channelsFirst),
     );
     prepWatch.stop();
 
@@ -187,7 +205,7 @@ class YoloWasteClassifier implements WasteClassifier {
       '[YoloV4] Top 3 Raw Class Scores (Pass 1): ${_top3(output, labels, numAnchors)}',
     );
 
-    // Langkah 2 & 3 (Tahap A & B): evaluasi anchor, same-class merge, agnostic NMS.
+    // Evaluasi 8400 anchor Pass 1 (Dual-Tier Primary + Secondary).
     final extracted = extractCandidates(
       output,
       labels: labels,
@@ -198,65 +216,103 @@ class YoloWasteClassifier implements WasteClassifier {
       newHeight: tile.newHeight,
       roi: tile.roi,
     );
+
+    final pass1Stats = YoloPostprocessStats();
     var detections = finalizeDetections(
-      extracted.candidates,
+      extracted.primary,
+      secondaryCandidates: extracted.secondary,
       fallbackBest: extracted.best,
+      stats: pass1Stats,
     );
 
-    // Langkah 3 (Tahap C): Targeted Unoccupied-Zone Assist (opsional & aman).
+    final validPass1Count = detections
+        .where((d) => d.effectiveScore >= minRawScore)
+        .length;
+    debugPrint(
+      '[YoloV4] Pass 1 Candidates: primaryRaw=${extracted.primary.length}, '
+      'secondaryRaw=${extracted.secondary.length} -> kept=$validPass1Count | '
+      'merged=${pass1Stats.mergedCount}, '
+      'nmsDrop(iou=${pass1Stats.droppedIou}, cont=${pass1Stats.droppedContainment}, '
+      'center=${pass1Stats.droppedCenter})',
+    );
+
+    // Pass 2: Multi-Region Residual Scan — aktif HANYA saat Pass 1 menemukan 1 atau 2 objek.
+    // 0 objek -> skip (negative background aman); >= 3 objek -> skip (instan).
     var pass2Executed = false;
-    if (detections.length == 1 &&
-        detections.first.effectiveScore >= confidentEffectiveScore) {
-      final primary = detections.first;
-      final zone = unoccupiedZone(primary.box);
-      if (zone != null) {
+    if (validPass1Count == 1 || validPass1Count == 2) {
+      final pass1Boxes = [for (final d in detections) d.box];
+      final zones = residualZones(pass1Boxes);
+      if (zones.isNotEmpty) {
         pass2Executed = true;
-        final zoneWatch = Stopwatch()..start();
-        final zoneTile = await Isolate.run(
-          () => _preprocess(
-            imagePath,
-            channelsFirst,
-            zone.left,
-            zone.top,
-            zone.width,
-            zone.height,
-          ),
+        final pass2Watch = Stopwatch()..start();
+
+        // Decode gambar SEKALI untuk seluruh zona Pass 2 (maks 2 crop).
+        final zoneTiles = await Isolate.run(
+          () => _preprocessZones(imagePath, zones, channelsFirst),
         );
-        final zoneOutput = _infer(
-          zoneTile.input,
-          numAttrs: numAttrs,
-          numAnchors: numAnchors,
-          outputChannelsFirst: outputChannelsFirst,
-        );
-        final zoneExtract = extractCandidates(
-          zoneOutput,
-          labels: labels,
-          numAnchors: numAnchors,
-          padX: zoneTile.padX,
-          padY: zoneTile.padY,
-          newWidth: zoneTile.newWidth,
-          newHeight: zoneTile.newHeight,
-          roi: zoneTile.roi,
-        );
-        final zoneDetections = finalizeDetections(zoneExtract.candidates);
-        final accepted = [
-          for (final z in zoneDetections)
-            if (z.effectiveScore >= zoneMinEffectiveScore &&
-                _iou(primary.box, z.box) < zoneMaxIou &&
-                _containment(primary.box, z.box) < 0.50)
-              z,
-        ];
-        zoneWatch.stop();
-        debugPrint(
-          '[YoloV4] Pass 2 Unoccupied-Zone ${_fmtRect(zone)}: '
-          '${zoneWatch.elapsedMilliseconds}ms, diterima=${accepted.length}',
-        );
-        if (accepted.isNotEmpty) {
-          final combined = nms([...detections, ...accepted]);
-          detections = combined.length > maxDetections
-              ? combined.sublist(0, maxDetections)
-              : combined;
+
+        final combinedPrimary = <YoloDetection>[...extracted.primary];
+        final combinedSecondary = <YoloDetection>[...extracted.secondary];
+        var pass2RawNew = 0;
+
+        for (final zTile in zoneTiles) {
+          final zOut = _infer(
+            zTile.input,
+            numAttrs: numAttrs,
+            numAnchors: numAnchors,
+            outputChannelsFirst: outputChannelsFirst,
+          );
+          final zExtract = extractCandidates(
+            zOut,
+            labels: labels,
+            numAnchors: numAnchors,
+            padX: zTile.padX,
+            padY: zTile.padY,
+            newWidth: zTile.newWidth,
+            newHeight: zTile.newHeight,
+            roi: zTile.roi,
+            minPrimaryScore: pass2MinRawScore,
+          );
+          for (final c in zExtract.primary) {
+            // Angkat kandidat Pass 2 yang lolos >= 0.18 agar konsisten dengan
+            // kalibrasi valid (>= 0.22) bila terpisah dari objek Pass 1.
+            final eff = c.effectiveScore < confidentEffectiveScore
+                ? confidentEffectiveScore
+                : c.effectiveScore;
+            combinedPrimary.add(
+              YoloDetection(
+                c.box,
+                eff,
+                c.classIndex,
+                rawScore: c.rawScore,
+                effectiveScore: eff,
+                dominanceRatio: c.dominanceRatio,
+              ),
+            );
+            pass2RawNew++;
+          }
+          combinedSecondary.addAll(zExtract.secondary);
         }
+
+        final globalStats = YoloPostprocessStats();
+        final mergedDetections = finalizeDetections(
+          combinedPrimary,
+          secondaryCandidates: combinedSecondary,
+          fallbackBest: extracted.best,
+          stats: globalStats,
+        );
+        final addedCount = mergedDetections.length - detections.length;
+        detections = mergedDetections;
+        pass2Watch.stop();
+
+        final zoneSummary = zones.map(_fmtRect).join(' & ');
+        debugPrint(
+          '[YoloV4] Pass 2 Residual ($zoneSummary): ${pass2Watch.elapsedMilliseconds}ms | '
+          'rawNew=$pass2RawNew, addedObjects=${math.max(0, addedCount)}, '
+          'globalMerged=${globalStats.mergedCount}, '
+          'globalNmsDrop(iou=${globalStats.droppedIou}, cont=${globalStats.droppedContainment}, '
+          'center=${globalStats.droppedCenter})',
+        );
       }
     }
 
@@ -271,14 +327,14 @@ class YoloWasteClassifier implements WasteClassifier {
         'raw=${(d.rawScore * 100).toStringAsFixed(1)}% | '
         'eff=${(d.effectiveScore * 100).toStringAsFixed(1)}% | '
         'displayConf=${(d.score * 100).toStringAsFixed(1)}% | '
+        'tier=${d.isSecondary ? "secondary" : "primary"} | '
         'LTRB=${_fmtRect(d.box)}',
       );
     }
 
-    // Thumbnail semua objek dalam 1x decode, disimpan di direktori dokumen
-    // aplikasi agar tidak ikut terhapus oleh pembersihan cache OS.
+    // Thumbnail semua objek dalam 1x decode.
     final timestamp = DateTime.now();
-    final cropDirPath = await _resolveCropDirectoryPath();
+    final tmpDir = (await getTemporaryDirectory()).path;
     final cropSpecs = <({int index, Rect box, String outPath})>[];
     for (var i = 0; i < detections.length; i++) {
       if (WasteType.fromLabelKey(labels[detections[i].classIndex]) == null) {
@@ -288,7 +344,7 @@ class YoloWasteClassifier implements WasteClassifier {
         index: i,
         box: detections[i].box,
         outPath:
-            '$cropDirPath${Platform.pathSeparator}'
+            '$tmpDir${Platform.pathSeparator}'
             'crop_${timestamp.millisecondsSinceEpoch}_$i.jpg',
       ));
     }
@@ -384,13 +440,24 @@ class YoloWasteClassifier implements WasteClassifier {
       newHeight: newHeight,
       roi: roi,
     );
-    return finalizeDetections(e.candidates, fallbackBest: e.best);
+    return finalizeDetections(
+      e.primary,
+      secondaryCandidates: e.secondary,
+      fallbackBest: e.best,
+    );
   }
 
-  /// Evaluasi seluruh 8400 anchor dan un-letterbox ke koordinat gambar asli 0..1.
-  /// `score` pada hasil adalah skor efektif (belum dikalibrasi), sementara
-  /// `rawScore` menyimpan skor asli model V4 (setelah penalti ukuran bila raksasa).
-  static ({List<YoloDetection> candidates, YoloDetection? best})
+  /// Evaluasi seluruh 8400 anchor dengan Dual-Tier Candidate Threshold:
+  /// - `primary`: lolos `top1 >= minPrimaryScore` (default 0.20) atau
+  ///   Guarded Transparency Assist.
+  /// - `secondary`: `0.13 <= top1 < minPrimaryScore` dengan dominasi jelas
+  ///   (`dominance >= 2.2` dan `share >= 0.40`). Hanya boleh diterima di
+  ///   [finalizeDetections] bila sudah ada >= 1 Primary Candidate.
+  static ({
+    List<YoloDetection> primary,
+    List<YoloDetection> secondary,
+    YoloDetection? best,
+  })
   extractCandidates(
     List<List<double>> output, {
     required List<String> labels,
@@ -400,6 +467,7 @@ class YoloWasteClassifier implements WasteClassifier {
     int newWidth = inputSize,
     int newHeight = inputSize,
     Rect roi = const Rect.fromLTWH(0.0, 0.0, 1.0, 1.0),
+    double minPrimaryScore = minRawScore,
   }) {
     final n = labels.length;
     final lower = [for (final l in labels) l.toLowerCase()];
@@ -416,7 +484,8 @@ class YoloWasteClassifier implements WasteClassifier {
     final effW = newWidth > 0 ? newWidth.toDouble() : inputSize.toDouble();
     final effH = newHeight > 0 ? newHeight.toDouble() : inputSize.toDouble();
 
-    final candidates = <YoloDetection>[];
+    final primary = <YoloDetection>[];
+    final secondary = <YoloDetection>[];
     YoloDetection? best;
     var bestScore = 0.0;
 
@@ -452,16 +521,24 @@ class YoloWasteClassifier implements WasteClassifier {
       final dominance = top1 / (top2 + 0.0005);
       final share = top1 / (sum + 0.0001);
 
-      final isNormalCandidate = top1 >= minRawScore;
+      final isPrimaryNormal = top1 >= minPrimaryScore;
       final isAssistEligible =
-          !isNormalCandidate &&
+          !isPrimaryNormal &&
           transparent[cls] &&
           top1 >= assistMinScore &&
           dominance >= assistMinDominance &&
           share >= assistMinShare;
+      final isSecondaryEligible =
+          !isPrimaryNormal &&
+          !isAssistEligible &&
+          top1 >= secondaryMinRawScore &&
+          dominance >= secondaryMinDominance &&
+          share >= secondaryMinShare;
 
-      // Hindari menghitung kotak untuk anchor yang tidak relevan.
-      if (!isNormalCandidate && !isAssistEligible && top1 <= bestScore) {
+      if (!isPrimaryNormal &&
+          !isAssistEligible &&
+          !isSecondaryEligible &&
+          top1 <= bestScore) {
         continue;
       }
 
@@ -479,26 +556,13 @@ class YoloWasteClassifier implements WasteClassifier {
       final bottom = (roi.top + tb * roi.height).clamp(0.0, 1.0);
       final w = right - left;
       final h = bottom - top;
-      if (w < minBoxSide || h < minBoxSide) continue;
-
       final boxArea = w * h;
+      if (w < minBoxSide || h < minBoxSide || boxArea < minBoxArea) continue;
+
       final penalty = boxArea > giantBoxArea ? giantBoxPenalty : 1.0;
-
-      var eff = -1.0;
-      if (isNormalCandidate) {
-        eff = top1 * penalty;
-      } else if (isAssistEligible &&
-          boxArea >= assistMinArea &&
-          boxArea <= assistMaxArea) {
-        final t =
-            (0.5 * ((share - assistMinShare) / (1.0 - assistMinShare)) +
-                    0.5 * ((dominance - assistMinDominance) / 6.0))
-                .clamp(0.0, 1.0);
-        eff = (assistEffMin + (assistEffMax - assistEffMin) * t) * penalty;
-      }
-
       final box = Rect.fromLTRB(left, top, right, bottom);
       final rawWithPenalty = top1 * penalty;
+
       if (rawWithPenalty > bestScore) {
         bestScore = rawWithPenalty;
         best = YoloDetection(
@@ -510,44 +574,155 @@ class YoloWasteClassifier implements WasteClassifier {
           dominanceRatio: dominance,
         );
       }
-      if (eff >= minRawScore) {
-        candidates.add(
+
+      if (isPrimaryNormal) {
+        if (rawWithPenalty >= minPrimaryScore) {
+          primary.add(
+            YoloDetection(
+              box,
+              rawWithPenalty,
+              cls,
+              rawScore: rawWithPenalty,
+              effectiveScore: rawWithPenalty,
+              dominanceRatio: dominance,
+            ),
+          );
+        } else if (rawWithPenalty >= secondaryMinRawScore &&
+            dominance >= secondaryMinDominance &&
+            share >= secondaryMinShare) {
+          secondary.add(
+            YoloDetection(
+              box,
+              rawWithPenalty,
+              cls,
+              rawScore: rawWithPenalty,
+              effectiveScore: rawWithPenalty,
+              dominanceRatio: dominance,
+              isSecondary: true,
+            ),
+          );
+        }
+      } else if (isAssistEligible &&
+          boxArea >= assistMinArea &&
+          boxArea <= assistMaxArea) {
+        final t =
+            (0.5 * ((share - assistMinShare) / (1.0 - assistMinShare)) +
+                    0.5 * ((dominance - assistMinDominance) / 6.0))
+                .clamp(0.0, 1.0);
+        final eff = (assistEffMin + (assistEffMax - assistEffMin) * t) * penalty;
+        if (eff >= minPrimaryScore) {
+          primary.add(
+            YoloDetection(
+              box,
+              eff,
+              cls,
+              rawScore: rawWithPenalty,
+              effectiveScore: eff,
+              dominanceRatio: dominance,
+            ),
+          );
+        }
+      } else if (isSecondaryEligible && rawWithPenalty >= secondaryMinRawScore) {
+        secondary.add(
           YoloDetection(
             box,
-            eff,
+            rawWithPenalty,
             cls,
             rawScore: rawWithPenalty,
-            effectiveScore: eff,
+            effectiveScore: rawWithPenalty,
             dominanceRatio: dominance,
+            isSecondary: true,
           ),
         );
       }
     }
 
-    candidates.sort((a, b) => b.score.compareTo(a.score));
-    if (candidates.length > maxCandidates) {
-      candidates.removeRange(maxCandidates, candidates.length);
+    primary.sort((a, b) => b.score.compareTo(a.score));
+    if (primary.length > maxCandidates) {
+      primary.removeRange(maxCandidates, primary.length);
     }
-    return (candidates: candidates, best: best);
+    secondary.sort((a, b) => b.score.compareTo(a.score));
+    if (secondary.length > maxCandidates) {
+      secondary.removeRange(maxCandidates, secondary.length);
+    }
+    return (primary: primary, secondary: secondary, best: best);
   }
 
-  /// Tahap A (Same-Class Merge) -> Tahap B (Class-Agnostic NMS) -> Kalibrasi.
-  /// Objek selain yang pertama harus memenuhi `effectiveScore >= 0.22` agar
-  /// tidak memunculkan noise tambahan.
+  /// Tahap A (Same-Class Merge) -> Tahap B (Box-Relative Class-Agnostic NMS) ->
+  /// Penggabungan Context-Aware Secondary Candidates -> Kalibrasi jujur.
+  ///
+  /// Aturan keamanan Negative Background: [secondaryCandidates] HANYA boleh
+  /// masuk jika terdapat minimal 1 objek dari [primaryCandidates] DAN posisi
+  /// kandidat secondary terpisah dari seluruh objek primary (`IoU < 0.15`).
   static List<YoloDetection> finalizeDetections(
-    List<YoloDetection> candidates, {
+    List<YoloDetection> primaryCandidates, {
+    List<YoloDetection> secondaryCandidates = const [],
     YoloDetection? fallbackBest,
+    YoloPostprocessStats? stats,
   }) {
-    if (candidates.isEmpty) {
+    if (primaryCandidates.isEmpty) {
+      // Tidak ada Primary Candidate -> buang semua Secondary Candidate agar
+      // meja/ruangan kosong tetap menghasilkan 0 deteksi valid.
       if (fallbackBest == null) return const [];
       return [_calibrated(fallbackBest)];
     }
-    final kept = nms(mergeSameClass(candidates));
-    final result = <YoloDetection>[];
-    for (final d in kept) {
-      if (result.isNotEmpty && d.effectiveScore < confidentEffectiveScore) {
-        continue;
+
+    final keptPrimary = nms(
+      mergeSameClass(primaryCandidates, stats: stats),
+      stats: stats,
+    );
+    if (keptPrimary.isEmpty) {
+      if (fallbackBest == null) return const [];
+      return [_calibrated(fallbackBest)];
+    }
+
+    // Saring Secondary Candidates yang terpisah spasial dari semua Primary (IoU < 0.15).
+    final acceptedSecondary = <YoloDetection>[];
+    if (secondaryCandidates.isNotEmpty) {
+      final filteredSec = [
+        for (final s in secondaryCandidates)
+          if (keptPrimary.every(
+            (p) => _iou(p.box, s.box) < secondaryMaxPrimaryIou,
+          ))
+            s,
+      ];
+      if (filteredSec.isNotEmpty) {
+        final mergedSec = nms(
+          mergeSameClass(filteredSec, stats: stats),
+          stats: stats,
+        );
+        for (final s in mergedSec) {
+          // Pastikan juga tidak melanggar Box-Relative NMS terhadap primary.
+          final collidesWithPrimary = keptPrimary.any(
+            (p) => _nmsConflictReason(p.box, s.box) != null,
+          );
+          if (collidesWithPrimary) continue;
+          // Angkat skor efektif secara konservatif ke 0.22..0.28 agar tampil
+          // valid & terkalibrasi (62%..65%), sambil menjaga rawScore asli.
+          final t =
+              ((s.rawScore - secondaryMinRawScore) /
+                      (minRawScore - secondaryMinRawScore))
+                  .clamp(0.0, 1.0);
+          final liftedEff = confidentEffectiveScore + 0.06 * t;
+          acceptedSecondary.add(
+            YoloDetection(
+              s.box,
+              liftedEff,
+              s.classIndex,
+              rawScore: s.rawScore,
+              effectiveScore: liftedEff,
+              dominanceRatio: s.dominanceRatio,
+              isSecondary: true,
+            ),
+          );
+        }
       }
+    }
+
+    final allKept = nms([...keptPrimary, ...acceptedSecondary], stats: stats);
+    final result = <YoloDetection>[];
+    for (final d in allKept) {
+      if (result.isNotEmpty && d.effectiveScore < minRawScore) continue;
       result.add(_calibrated(d));
       if (result.length >= maxDetections) break;
     }
@@ -561,12 +736,17 @@ class YoloWasteClassifier implements WasteClassifier {
     rawScore: d.rawScore,
     effectiveScore: d.effectiveScore,
     dominanceRatio: d.dominanceRatio,
+    isSecondary: d.isSecondary,
   );
 
-  /// Tahap A: gabungkan kotak kelas sama milik satu benda fisik
-  /// (`IoU > 0.12`, `containment > 0.45`, atau berdekatan tepi `< 0.05`
-  /// selama luas gabungan `<= 0.65`).
-  static List<YoloDetection> mergeSameClass(List<YoloDetection> input) {
+  /// Tahap A: Same-Class Box Merging yang diperketat agar 2 benda sekelas yang
+  /// berdekatan tidak melebur jadi 1. Hanya gabung bila:
+  /// `IoU > 0.30` ATAU (`containment > 0.65` DAN `centerDist < 0.40 * min(diagA, diagB)`),
+  /// dengan syarat luas gabungan `<= 0.65`.
+  static List<YoloDetection> mergeSameClass(
+    List<YoloDetection> input, {
+    YoloPostprocessStats? stats,
+  }) {
     final list = [...input]..sort((a, b) => b.score.compareTo(a.score));
     var changed = true;
     while (changed) {
@@ -593,8 +773,10 @@ class YoloWasteClassifier implements WasteClassifier {
             rawScore: math.max(a.rawScore, b.rawScore),
             effectiveScore: bestEff,
             dominanceRatio: math.max(a.dominanceRatio, b.dominanceRatio),
+            isSecondary: a.isSecondary && b.isSecondary,
           );
           list.removeAt(j);
+          stats?.mergedCount++;
           changed = true;
           break outer;
         }
@@ -606,71 +788,150 @@ class YoloWasteClassifier implements WasteClassifier {
 
   static bool _shouldMerge(Rect a, Rect b) {
     if (_iou(a, b) > mergeIou) return true;
-    if (_containment(a, b) > mergeContainment ||
-        _containment(b, a) > mergeContainment) {
-      return true;
+    final maxCont = math.max(_containment(a, b), _containment(b, a));
+    if (maxCont > mergeContainment) {
+      final minDiag = math.min(_diagonal(a), _diagonal(b));
+      if (_centerDistance(a, b) < mergeCenterDiagRatio * minDiag) {
+        return true;
+      }
     }
-    // Berdekatan vertikal (sejajar horizontal) atau horizontal (sejajar vertikal).
-    final vGap = math.max(a.top, b.top) - math.min(a.bottom, b.bottom);
-    final hOverlap = math.min(a.right, b.right) - math.max(a.left, b.left);
-    final minW = math.min(a.width, b.width);
-    if (vGap < mergeEdgeGap && hOverlap > 0.5 * minW) return true;
-    final hGap = math.max(a.left, b.left) - math.min(a.right, b.right);
-    final vOverlap = math.min(a.bottom, b.bottom) - math.max(a.top, b.top);
-    final minH = math.min(a.height, b.height);
-    return hGap < mergeEdgeGap && vOverlap > 0.5 * minH;
+    return false;
   }
 
-  /// Tahap B: Class-Agnostic Spatial NMS (selaras `agnostic_nms = True` V4).
-  /// Satu benda fisik = satu kotak (`IoU > 0.42`, `containment > 0.55`, atau
-  /// `centerDistance < 0.16`); benda terpisah dipertahankan.
-  static List<YoloDetection> nms(List<YoloDetection> input) {
+  /// Tahap B: Box-Relative Class-Agnostic Spatial NMS.
+  /// Kandidat B dihapus oleh A (meskipun beda kelas) HANYA JIKA salah satu terpenuhi:
+  /// 1. `IoU(A, B) > 0.48`
+  /// 2. `containment(A, B) > 0.72` (dua arah)
+  /// 3. `centerDistance(A, B) < 0.32 * min(diagA, diagB)`
+  static List<YoloDetection> nms(
+    List<YoloDetection> input, {
+    YoloPostprocessStats? stats,
+  }) {
     final sorted = [...input]..sort((a, b) => b.score.compareTo(a.score));
     final kept = <YoloDetection>[];
     for (final d in sorted) {
-      var suppressed = false;
+      String? conflict;
       for (final k in kept) {
-        if (_iou(k.box, d.box) > nmsIou ||
-            _containment(k.box, d.box) > nmsContainment ||
-            _containment(d.box, k.box) > nmsContainment ||
-            _centerDistance(k.box, d.box) < nmsCenterDist) {
-          suppressed = true;
-          break;
+        conflict = _nmsConflictReason(k.box, d.box);
+        if (conflict != null) break;
+      }
+      if (conflict == null) {
+        kept.add(d);
+      } else if (stats != null) {
+        if (conflict == 'iou') {
+          stats.droppedIou++;
+        } else if (conflict == 'containment') {
+          stats.droppedContainment++;
+        } else {
+          stats.droppedCenter++;
         }
       }
-      if (!suppressed) kept.add(d);
     }
     return kept;
   }
 
-  /// Tahap C: Mengembalikan zona kosong terbesar (`>= 45%` lebar/tinggi frame)
-  /// di luar batas [primary] (dengan margin `0.04`, tidak pernah memotong
-  /// [primary]). Mengembalikan `null` bila tidak ada ruang kosong yang cukup luas.
-  static Rect? unoccupiedZone(Rect primary) {
-    Rect? bestZone;
-    var bestSpan = 0.0;
+  static String? _nmsConflictReason(Rect a, Rect b) {
+    if (_iou(a, b) > nmsIou) return 'iou';
+    if (_containment(a, b) > nmsContainment ||
+        _containment(b, a) > nmsContainment) {
+      return 'containment';
+    }
+    final minDiag = math.min(_diagonal(a), _diagonal(b));
+    if (_centerDistance(a, b) < nmsCenterDiagRatio * minDiag) {
+      return 'center';
+    }
+    return null;
+  }
 
-    void consider(double span, Rect rect) {
-      if (span >= zoneMinSize && span > bestSpan) {
-        bestSpan = span;
-        bestZone = rect;
-      }
+  /// Tahap C: Menghitung maksimal 2 zona kosong terbaik (*Smart Residual Crops*)
+  /// di luar kotak-kotak Pass 1 (`width >= 0.32` dan `height >= 0.32`), tanpa
+  /// menelan pusat objek Pass 1. Mendukung 1 atau 2 kotak Pass 1.
+  static List<Rect> residualZones(List<Rect> pass1Boxes) {
+    if (pass1Boxes.isEmpty) return const [];
+
+    var uLeft = 1.0;
+    var uTop = 1.0;
+    var uRight = 0.0;
+    var uBottom = 0.0;
+    for (final b in pass1Boxes) {
+      if (b.left < uLeft) uLeft = b.left;
+      if (b.top < uTop) uTop = b.top;
+      if (b.right > uRight) uRight = b.right;
+      if (b.bottom > uBottom) uBottom = b.bottom;
     }
 
-    final rightStart = primary.right + zoneMargin;
-    consider(1.0 - rightStart, Rect.fromLTRB(rightStart, 0.0, 1.0, 1.0));
+    final rawCandidates = <Rect>[
+      // 4 sisi luar dari gabungan bbox Pass 1 (dengan context padding tipis 0.025).
+      Rect.fromLTRB(0.0, 0.0, 1.0, (uTop + residualContextPad).clamp(0.0, 1.0)),
+      Rect.fromLTRB(
+        0.0,
+        (uBottom - residualContextPad).clamp(0.0, 1.0),
+        1.0,
+        1.0,
+      ),
+      Rect.fromLTRB(
+        0.0,
+        0.0,
+        (uLeft + residualContextPad).clamp(0.0, 1.0),
+        1.0,
+      ),
+      Rect.fromLTRB(
+        (uRight - residualContextPad).clamp(0.0, 1.0),
+        0.0,
+        1.0,
+        1.0,
+      ),
+      // Fallback 2-strip vertikal (Atas/Bawah) & horizontal (Kiri/Kanan).
+      const Rect.fromLTRB(0.0, 0.0, 1.0, 0.52),
+      const Rect.fromLTRB(0.0, 0.48, 1.0, 1.0),
+      const Rect.fromLTRB(0.0, 0.0, 0.52, 1.0),
+      const Rect.fromLTRB(0.48, 0.0, 1.0, 1.0),
+      // Fallback 4 kuadran untuk konfigurasi 2 objek diagonal.
+      const Rect.fromLTRB(0.0, 0.0, 0.54, 0.54),
+      const Rect.fromLTRB(0.46, 0.0, 1.0, 0.54),
+      const Rect.fromLTRB(0.0, 0.46, 0.54, 1.0),
+      const Rect.fromLTRB(0.46, 0.46, 1.0, 1.0),
+    ];
 
-    final leftEnd = primary.left - zoneMargin;
-    consider(leftEnd, Rect.fromLTRB(0.0, 0.0, leftEnd, 1.0));
+    final scored = <({Rect zone, double score})>[];
+    for (final z in rawCandidates) {
+      if (z.width < residualMinSide || z.height < residualMinSide) continue;
+      // Pastikan zona tidak menelan titik pusat objek Pass 1 mana pun.
+      var swallowsCenter = false;
+      var coveredArea = 0.0;
+      for (final b in pass1Boxes) {
+        final cx = (b.left + b.right) / 2.0;
+        final cy = (b.top + b.bottom) / 2.0;
+        if (cx >= z.left && cx <= z.right && cy >= z.top && cy <= z.bottom) {
+          swallowsCenter = true;
+          break;
+        }
+        final inter = z.intersect(b);
+        if (inter.width > 0 && inter.height > 0) {
+          coveredArea += inter.width * inter.height;
+        }
+      }
+      if (swallowsCenter) continue;
 
-    final bottomStart = primary.bottom + zoneMargin;
-    consider(1.0 - bottomStart, Rect.fromLTRB(0.0, bottomStart, 1.0, 1.0));
+      final zArea = z.width * z.height;
+      final coverage = (coveredArea / zArea).clamp(0.0, 1.0);
+      if (coverage >= residualMaxCoverage) continue;
 
-    final topEnd = primary.top - zoneMargin;
-    consider(topEnd, Rect.fromLTRB(0.0, 0.0, 1.0, topEnd));
+      scored.add((zone: z, score: zArea * (1.0 - coverage)));
+    }
 
-    return bestZone;
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    final selected = <Rect>[];
+    for (final item in scored) {
+      if (selected.any((s) => _iou(s, item.zone) >= 0.35)) continue;
+      selected.add(item.zone);
+      if (selected.length >= maxResidualZones) break;
+    }
+    return selected;
   }
+
+  static double _diagonal(Rect r) =>
+      math.sqrt(r.width * r.width + r.height * r.height);
 
   static double _iou(Rect a, Rect b) {
     final inter = a.intersect(b);
@@ -697,19 +958,17 @@ class YoloWasteClassifier implements WasteClassifier {
   void dispose() {
     _interpreter?.close();
     _interpreter = null;
+    _outputScratch = null;
     _loading = null;
   }
+}
 
-  static Future<String> _resolveCropDirectoryPath() async {
-    try {
-      final docs = await getApplicationDocumentsDirectory();
-      final dir = Directory('${docs.path}${Platform.pathSeparator}scan_crops');
-      if (!dir.existsSync()) dir.createSync(recursive: true);
-      return dir.path;
-    } catch (_) {
-      return (await getTemporaryDirectory()).path;
-    }
-  }
+/// Statistik diagnostik merge & NMS untuk logging multi-objek.
+class YoloPostprocessStats {
+  int mergedCount = 0;
+  int droppedIou = 0;
+  int droppedContainment = 0;
+  int droppedCenter = 0;
 }
 
 /// Satu kandidat/hasil deteksi.
@@ -724,10 +983,13 @@ class YoloDetection {
   /// Skor asli model V4 (setelah penalti kotak raksasa bila berlaku).
   final double rawScore;
 
-  /// Skor efektif sebelum kalibrasi (sama dengan [rawScore] atau hasil
-  /// Guarded Transparency Assist).
+  /// Skor efektif sebelum kalibrasi (sama dengan [rawScore], hasil Guarded
+  /// Transparency Assist, atau lift Secondary Multi-Object Candidate).
   final double effectiveScore;
   final double dominanceRatio;
+
+  /// Penanda apakah berasal dari Secondary Multi-Object Tier (`0.13..0.199`).
+  final bool isSecondary;
 
   const YoloDetection(
     this.box,
@@ -736,6 +998,7 @@ class YoloDetection {
     this.rawScore = 0,
     double? effectiveScore,
     this.dominanceRatio = 1.0,
+    this.isSecondary = false,
   }) : effectiveScore = effectiveScore ?? score;
 }
 
@@ -760,27 +1023,47 @@ class _TileInput {
 }
 
 /// Decode (sekali) + bakeOrientation + letterbox RGB(114, 114, 114) 640x640
-/// untuk ROI tertentu.
-_TileInput _preprocess(
+/// untuk seluruh gambar (Pass 1).
+_TileInput _preprocessSingle(String path, bool channelsFirst) {
+  final decoded = img.decodeImage(File(path).readAsBytesSync());
+  if (decoded == null) {
+    throw StateError('Gambar tidak dapat dibaca: $path');
+  }
+  final image = img.bakeOrientation(decoded);
+  return _buildLetterboxTile(
+    image,
+    const Rect.fromLTWH(0.0, 0.0, 1.0, 1.0),
+    channelsFirst,
+  );
+}
+
+/// Decode gambar SEKALI untuk seluruh zona Pass 2 (maks 2 crop) agar cepat
+/// dan menghindari decode berulang.
+List<_TileInput> _preprocessZones(
   String path,
+  List<Rect> zones,
   bool channelsFirst,
-  double roiLeft,
-  double roiTop,
-  double roiWidth,
-  double roiHeight,
 ) {
   final decoded = img.decodeImage(File(path).readAsBytesSync());
   if (decoded == null) {
     throw StateError('Gambar tidak dapat dibaca: $path');
   }
   final image = img.bakeOrientation(decoded);
+  return [for (final z in zones) _buildLetterboxTile(image, z, channelsFirst)];
+}
+
+_TileInput _buildLetterboxTile(
+  img.Image image,
+  Rect roi,
+  bool channelsFirst,
+) {
   final origW = image.width;
   final origH = image.height;
 
-  final cropX = (roiLeft * origW).round().clamp(0, origW - 1);
-  final cropY = (roiTop * origH).round().clamp(0, origH - 1);
-  final cropW = (roiWidth * origW).round().clamp(1, origW - cropX);
-  final cropH = (roiHeight * origH).round().clamp(1, origH - cropY);
+  final cropX = (roi.left * origW).round().clamp(0, origW - 1);
+  final cropY = (roi.top * origH).round().clamp(0, origH - 1);
+  final cropW = (roi.width * origW).round().clamp(1, origW - cropX);
+  final cropH = (roi.height * origH).round().clamp(1, origH - cropY);
   final region = (cropX == 0 && cropY == 0 && cropW == origW && cropH == origH)
       ? image
       : img.copyCrop(image, x: cropX, y: cropY, width: cropW, height: cropH);
