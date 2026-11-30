@@ -113,5 +113,8 @@ final currentUserIdProvider = Provider<String>((ref) {
 final isDemoOrGuestProvider = Provider<bool>((ref) {
   final user = ref.watch(authControllerProvider).value;
   if (user == null) return true;
-  return user.isGuest || user.id == AppConstants.demoUserId;
+  final isDemo = user.id == AppConstants.demoUserId ||
+      user.email.trim().toLowerCase() ==
+          AppConstants.demoEmail.trim().toLowerCase();
+  return user.isGuest || isDemo;
 });

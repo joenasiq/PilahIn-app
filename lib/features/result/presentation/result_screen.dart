@@ -30,6 +30,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   ScanPointResult? _pointResult;
   int selectedObjectIndex = 0;
   double? _imageAspect; // lebar / tinggi gambar asli
+  ClassificationResult? _lastSavedResult;
 
   @override
   void initState() {
@@ -67,6 +68,8 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
       classificationControllerProvider,
       (previous, next) {
         if (next is AsyncData && next.value != null) {
+          if (identical(_lastSavedResult, next.value)) return;
+          _lastSavedResult = next.value;
           setState(() => selectedObjectIndex = 0);
           ref
               .read(historyNotifierProvider.notifier)
@@ -302,21 +305,30 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                 children: [
                   Image.file(
                     file,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     errorBuilder: (context, error, stackTrace) =>
                         _buildImageFallback(),
                   ),
-                  // Kotak terpilih digambar terakhir agar badge-nya di atas.
-                  // Jika objek terbaik memiliki confidence < 0.15 (non-sampah),
-                  // jangan gambar kotak bounding box di atas foto.
+                  // Kotak terpilih digambar terakhir agar border & badge-nya di atas.
+                  // Jika objek terbaik memiliki confidence < 0.20 (non-sampah),
+                  // jangan gambar kotak bounding box palsu di atas foto.
                   if (detections.isNotEmpty &&
-                      detections.first.confidence >= 0.20)
+                      detections.first.confidence >= 0.20) ...[
                     for (final pass in [false, true])
                       for (var i = 0; i < detections.length; i++)
                         if (detections[i].boundingBox != null &&
                             detections[i].confidence >= 0.20 &&
                             (i == selectedIndex) == pass)
                           _buildBox(detections[i], i, pass, w, h),
+                    // Label diposisikan terpisah dan di-clamp terhadap batas
+                    // foto agar label kotak kecil/dekat tepi tetap terbaca penuh.
+                    for (final pass in [false, true])
+                      for (var i = 0; i < detections.length; i++)
+                        if (detections[i].boundingBox != null &&
+                            detections[i].confidence >= 0.25 &&
+                            (i == selectedIndex) == pass)
+                          _buildBoxLabel(detections[i], i, pass, w, h),
+                  ],
                 ],
               ),
             ),
@@ -337,10 +349,10 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     // Fallback sangat tidak yakin (mis. foto bukan sampah): kotak oranye tipis.
     final weak = d.confidence < 0.25;
     return Positioned(
-      left: box.left * w,
-      top: box.top * h,
-      width: box.width * w,
-      height: box.height * h,
+      left: (box.left * w).clamp(0.0, w),
+      top: (box.top * h).clamp(0.0, h),
+      width: (box.width * w).clamp(8.0, w),
+      height: (box.height * h).clamp(8.0, h),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => selectedObjectIndex = index),
@@ -356,57 +368,85 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               width: weak ? 1.2 : (selected ? 3.0 : 2.0),
             ),
           ),
-          alignment: Alignment.topLeft,
-          child: (selected && !weak)
-              ? Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  color: const Color(0xFF39FF14),
-                  child: Text(
-                    '${d.wasteType.displayName} '
-                    '${(d.confidence * 100).toStringAsFixed(0)}%',
-                    maxLines: 1,
-                    overflow: TextOverflow.clip,
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                )
-              : null,
         ),
       ),
     );
   }
+
+  Widget _buildBoxLabel(
+    ClassificationResult d,
+    int index,
+    bool selected,
+    double w,
+    double h,
+  ) {
+    final box = d.boundingBox!;
+    final text = selected
+        ? '${index + 1}. ${d.wasteType.displayName} '
+              '${(d.confidence * 100).toStringAsFixed(0)}%'
+        : '${index + 1}';
+    // Perkiraan lebar badge agar tidak keluar batas kanan/atas foto.
+    final estWidth = (text.length * 6.8 + 14.0).clamp(24.0, w);
+    const estHeight = 20.0;
+    final left = (box.left * w).clamp(0.0, (w - estWidth).clamp(0.0, w));
+    final preferredTop = box.top * h - estHeight;
+    final top = (preferredTop >= 0 ? preferredTop : box.top * h).clamp(
+      0.0,
+      (h - estHeight).clamp(0.0, h),
+    );
+
+    return Positioned(
+      left: left,
+      top: top,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => selectedObjectIndex = index),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: w),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFF39FF14) : Colors.yellowAccent,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.black,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildObjectChips(
     List<ClassificationResult> detections,
     int selectedIndex,
   ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (var i = 0; i < detections.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(
-                  detections[i].confidence < 0.20
-                      ? 'Objek sampah belum terdeteksi jelas '
-                          '(${(detections[i].confidence * 100).toStringAsFixed(1)}%)'
-                      : '${i + 1}. ${detections[i].wasteType.displayName} '
-                          '(${(detections[i].confidence * 100).toStringAsFixed(1)}%)',
-                ),
-                selected: i == selectedIndex,
-                selectedColor: AppColors.primaryGreen.withAlpha(60),
-                onSelected: (_) => setState(() => selectedObjectIndex = i),
-              ),
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        for (var i = 0; i < detections.length; i++)
+          ChoiceChip(
+            label: Text(
+              detections[i].confidence < 0.20
+                  ? 'Objek sampah belum terdeteksi jelas '
+                        '(${(detections[i].confidence * 100).toStringAsFixed(1)}%)'
+                  : '${i + 1}. ${detections[i].wasteType.displayName} '
+                        '(${(detections[i].confidence * 100).toStringAsFixed(1)}%)',
             ),
-        ],
-      ),
+            selected: i == selectedIndex,
+            selectedColor: AppColors.primaryGreen.withAlpha(60),
+            onSelected: (_) => setState(() => selectedObjectIndex = i),
+          ),
+      ],
     );
   }
 

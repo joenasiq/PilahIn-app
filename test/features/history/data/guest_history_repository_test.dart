@@ -81,10 +81,20 @@ void main() {
       expect(others, isEmpty);
     });
 
-    test('countByCategory menghitung per kategori', () async {
+    test('countByCategory menghitung per kategori dan mengabaikan tidak yakin', () async {
       await repo.add(makeEntry('s1', wasteType: WasteType.plastic));
       await repo.add(makeEntry('s2', wasteType: WasteType.biological));
       await repo.add(makeEntry('s3', wasteType: WasteType.paper));
+      await repo.add(
+        HistoryEntry(
+          scanKey: 's4_uncertain',
+          wasteType: WasteType.biological,
+          confidence: 0.4,
+          isUncertain: true,
+          pointsEarned: 3,
+          createdAt: DateTime.now(),
+        ),
+      );
 
       final counts = await repo.countByCategory();
       expect(counts[WasteCategory.organik], 1);

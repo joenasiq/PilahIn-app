@@ -15,14 +15,25 @@ const double scanAspectRatio = 3 / 4;
 /// path asli dikembalikan agar pemindaian tetap berjalan.
 Future<String> cropImageToScanAspect(String sourcePath) async {
   try {
-    final tmpDir = await getTemporaryDirectory();
+    final dirPath = await _resolveScanImageDirectoryPath();
     final outPath =
-        '${tmpDir.path}${Platform.pathSeparator}'
+        '$dirPath${Platform.pathSeparator}'
         'scan_${DateTime.now().microsecondsSinceEpoch}.jpg';
     final result = await Isolate.run(() => _cropFile(sourcePath, outPath));
     return result ?? sourcePath;
   } catch (_) {
     return sourcePath;
+  }
+}
+
+Future<String> _resolveScanImageDirectoryPath() async {
+  try {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}${Platform.pathSeparator}scan_images');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    return dir.path;
+  } catch (_) {
+    return (await getTemporaryDirectory()).path;
   }
 }
 

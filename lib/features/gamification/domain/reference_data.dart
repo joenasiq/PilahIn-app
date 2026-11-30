@@ -13,14 +13,46 @@ class LevelInfo {
   const LevelInfo(this.level, this.name, this.minPoints);
 }
 
-/// Ambang konsisten dengan mock lama (level 3 = 700, level 4 = 1000).
-const List<LevelInfo> kLevels = [
-  LevelInfo(1, 'Pemilah Pemula', 0),
-  LevelInfo(2, 'Juru Kompos', 300),
-  LevelInfo(3, 'Penyelamat Bumi', 700),
-  LevelInfo(4, 'Duta Daur Ulang', 1000),
-  LevelInfo(5, 'Dewa Ekosistem', 2000),
-];
+/// Level maksimal sistem gamifikasi.
+const int kMaxLevel = 50;
+
+/// Tambahan poin yang dibutuhkan untuk naik ke [level] (berlaku mulai Level 6).
+///
+/// Mengikuti pola progresif: `5 * (10 + L + floor(L / 10))`.
+/// Setiap naik level bertambah +5 poin, dan setiap kelipatan 10 mendapat
+/// lonjakan tambahan +5 poin (total +10 di Level 10, 20, 30, 40, 50).
+/// Total kumulatif di Level 50 = 11.075 poin.
+int levelStepExp(int level) => 5 * (10 + level + (level ~/ 10));
+
+String _tierNameForLevel(int level) {
+  if (level < 10) return 'Penjaga Hijau';
+  if (level < 20) return 'Pionir Daur Ulang';
+  if (level < 30) return 'Master Ekologi';
+  if (level < 40) return 'Pelindung Bumi';
+  if (level < 50) return 'Duta Iklim';
+  return 'Legenda Ekosistem';
+}
+
+List<LevelInfo> _buildLevels() {
+  // Ambang Level 1-5 dipertahankan agar konsisten dengan data & uji eksisting.
+  final list = <LevelInfo>[
+    const LevelInfo(1, 'Pemilah Pemula', 0),
+    const LevelInfo(2, 'Juru Kompos', 300),
+    const LevelInfo(3, 'Penyelamat Bumi', 700),
+    const LevelInfo(4, 'Duta Daur Ulang', 1000),
+    const LevelInfo(5, 'Dewa Ekosistem', 2000),
+  ];
+
+  var cumulative = list.last.minPoints;
+  for (var level = 6; level <= kMaxLevel; level++) {
+    cumulative += levelStepExp(level);
+    list.add(LevelInfo(level, _tierNameForLevel(level), cumulative));
+  }
+  return list;
+}
+
+/// Daftar lengkap Level 1..50 (Level 1-5 statis, Level 6-50 progresif).
+final List<LevelInfo> kLevels = List<LevelInfo>.unmodifiable(_buildLevels());
 
 /// Level tertinggi yang ambangnya sudah dicapai [points].
 LevelInfo levelForPoints(int points) {
@@ -44,7 +76,8 @@ int? nextLevelMinPoints(int points) {
 // ---------------------------------------------------------------------------
 
 /// Definisi lencana. [metric] menentukan cara menghitung progres:
-/// `total` | `kategori_organik` | `kategori_anorganik` | `jenis` | `streak`.
+/// `total` | `kategori_organik` | `kategori_anorganik` | `jenis` | `streak` |
+/// `login_streak`.
 /// [wasteTypeKeys] hanya dipakai saat `metric == 'jenis'` (labelKey WasteType).
 class BadgeDefinition {
   final String code;
@@ -89,6 +122,8 @@ const List<BadgeDefinition> kBadges = [
   BadgeDefinition(code: 'pemilah_setia', name: 'Pemilah Setia', description: '100 hari beruntun', category: 'streak', iconKey: 'workspace_premium', target: 100, unit: 'hari', rewardPoints: 1000, metric: 'streak'),
   BadgeDefinition(code: 'guardian', name: 'Guardian', description: '1000 total pemindaian', category: 'umum', iconKey: 'shield', target: 1000, unit: 'pemindaian', rewardPoints: 2000, metric: 'total'),
   BadgeDefinition(code: 'organik_spesialis', name: 'Organik Spesialis', description: '500 organik', category: 'organik', iconKey: 'spa', target: 500, unit: 'organik', rewardPoints: 400, metric: 'kategori_organik'),
+  // Badge khusus hadiah login harian (dikelola DailyLoginRewardService, sekali per akun).
+  BadgeDefinition(code: 'login_streak_7', name: 'Streak Login 7 Hari', description: 'Login 7 hari berturut-turut. Diberikan sekali per akun.', category: 'streak', iconKey: 'local_fire_department', target: 7, unit: 'hari', rewardPoints: 50, metric: 'login_streak'),
 ];
 
 // ---------------------------------------------------------------------------
