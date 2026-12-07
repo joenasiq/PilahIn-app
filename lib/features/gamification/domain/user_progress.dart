@@ -2,24 +2,16 @@ import 'points_policy.dart';
 
 /// Ringkasan poin akun yang dihitung dinamis dari riwayat & penyimpanan lokal.
 class UserProgress {
-  /// Poin dasar sementara (dummy) yang hanya diberikan ke akun demo/tamu.
   final int basePoints;
-
-  /// Total poin dari pemindaian (riwayat).
   final int scanPoints;
-
-  /// Total poin dari hadiah login harian.
   final int loginPoints;
-
-  /// Total poin dari badge (sementara masih dummy = 0).
   final int badgePoints;
-
-  /// Total poin dari hadiah misi yang sudah diklaim.
   final int missionPoints;
 
-  /// Poin scan + badge/misi yang sudah didapat hari ini.
-  final int pointsToday;
+  /// Total poin yang sudah ditukar menjadi voucher.
+  final int spentPoints;
 
+  final int pointsToday;
   final int dailyLimit;
 
   const UserProgress({
@@ -29,11 +21,19 @@ class UserProgress {
     required this.badgePoints,
     required this.pointsToday,
     this.missionPoints = 0,
+    this.spentPoints = 0,
     this.dailyLimit = PointsPolicy.dailyLimit,
   });
 
+  /// Total akumulasi XP/poin (dipakai untuk Level agar tidak turun saat redeem).
   int get totalPoints =>
       basePoints + scanPoints + loginPoints + badgePoints + missionPoints;
+
+  /// Saldo poin aktif yang bisa ditukar menjadi voucher.
+  int get availablePoints {
+    final available = totalPoints - spentPoints;
+    return available < 0 ? 0 : available;
+  }
 
   int get remainingToday {
     final remaining = dailyLimit - pointsToday;
