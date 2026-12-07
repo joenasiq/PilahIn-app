@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 /// Kartu pemutar video YouTube panduan pengolahan sampah.
-/// Mendukung embed 16:9, tombol Buka di YouTube, penanganan error,
+/// Mendukung embed 16:9, tombol Buka di YouTube, fallback thumbnail saat error,
 /// dan pause otomatis saat aplikasi masuk background/dispose.
 class GuidanceVideoCard extends StatefulWidget {
   final String videoId;
@@ -26,6 +26,10 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
   late YoutubePlayerController _controller;
   StreamSubscription<YoutubePlayerValue>? _playerSub;
   bool _hasError = false;
+  int _retryCount = 0;
+
+  String get _thumbnailUrl =>
+      'https://img.youtube.com/vi/${widget.videoId}/hqdefault.jpg';
 
   @override
   void initState() {
@@ -39,16 +43,22 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
       videoId: widget.videoId,
       autoPlay: false,
       params: const YoutubePlayerParams(
+        // Wajib di Android WebView agar tidak terkena YouTube Error 152 / 153
+        origin: 'https://www.youtube-nocookie.com',
         showControls: true,
         showFullscreenButton: true,
         mute: false,
         enableCaption: true,
         captionLanguage: 'id',
+        strictRelatedVideos: true,
       ),
     );
 
     _playerSub = _controller.listen((value) {
       if (value.hasError && !_hasError && mounted) {
+        debugPrint(
+          'YouTube Player Error (${widget.videoId}): ${value.error}',
+        );
         setState(() {
           _hasError = true;
         });
@@ -60,10 +70,7 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
   void didUpdateWidget(covariant GuidanceVideoCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoId != widget.videoId) {
-      setState(() {
-        _hasError = false;
-      });
-      _controller.loadVideoById(videoId: widget.videoId);
+      _recreateController();
     }
   }
 
@@ -75,14 +82,15 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
     }
   }
 
-  Future<void> _retryLoad() async {
+  Future<void> _recreateController() async {
     await _playerSub?.cancel();
     await _controller.close();
     if (!mounted) return;
+    _initController();
     setState(() {
       _hasError = false;
+      _retryCount++;
     });
-    _initController();
   }
 
   Future<void> _openInYoutube() async {
@@ -144,6 +152,7 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
             child: _hasError
                 ? _buildErrorState()
                 : YoutubePlayer(
+                    key: ValueKey('${widget.videoId}_$_retryCount'),
                     controller: _controller,
                     aspectRatio: 16 / 9,
                   ),
@@ -202,54 +211,71 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
     );
   }
 
+  /// Tampilan fallback dengan thumbnail YouTube asli jika embed dibatasi
   Widget _buildErrorState() {
-    return Container(
-      color: Colors.grey.shade900,
-      padding: const EdgeInsets.all(16),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.error_outline,
-              color: Colors.orangeAccent,
-              size: 36,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Gagal memuat video panduan',
-              style: TextStyle(color: Colors.white, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              alignment: WrapAlignment.center,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.network(
+          _thumbnailUrl,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Container(color: Colors.grey.shade900),
+        ),
+        Container(color: Colors.black.withAlpha(175)),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                TextButton.icon(
-                  onPressed: _retryLoad,
-                  icon: const Icon(Icons.refresh, size: 16, color: Colors.white),
-                  label: const Text(
-                    'Coba Lagi',
-                    style: TextStyle(color: Colors.white),
+                const Text(
+                  'Video tidak dapat diputar langsung di aplikasi',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: _openInYoutube,
-                  icon: Icon(
-                    Icons.open_in_new,
-                    size: 16,
-                    color: Colors.redAccent.shade100,
-                  ),
-                  label: Text(
-                    'Buka di YouTube',
-                    style: TextStyle(color: Colors.redAccent.shade100),
-                  ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: _openInYoutube,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red.shade600,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                      ),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                      label: const Text('Tonton di YouTube'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _recreateController,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white54),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Coba Lagi'),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
