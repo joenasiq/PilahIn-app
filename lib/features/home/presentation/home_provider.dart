@@ -1,8 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/firebase/firebase_providers.dart';
 import '../../../core/guest/guest_progress_store.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../gamification/domain/reference_data.dart';
 import '../../gamification/presentation/user_progress_provider.dart';
 import '../data/firebase_home_repository.dart';
 import '../data/guest_home_repository.dart';
@@ -17,7 +18,10 @@ final homeRepositoryProvider = Provider<HomeRepository>((ref) {
   if (user == null || user.isGuest) {
     return GuestHomeRepository(ref.watch(guestProgressStoreProvider));
   }
-  return FirebaseHomeRepository(FirebaseFirestore.instance, uid: user.id);
+  return FirebaseHomeRepository(
+    ref.watch(firebaseFirestoreProvider),
+    uid: user.id,
+  );
 });
 
 final homeSummaryProvider = FutureProvider.autoDispose<HomeSummary>((
@@ -37,6 +41,17 @@ final homeSummaryProvider = FutureProvider.autoDispose<HomeSummary>((
     isDemoOrGuest: isDemoOrGuest,
   );
 
-  // Poin di beranda memakai total poin dinamis (riwayat + hadiah login).
-  return summary.copyWith(points: progress.totalPoints);
+  // Poin, level, dan sisa poin ke level berikutnya dihitung konsisten dari
+  // total poin dinamis (riwayat + hadiah login + klaim misi) agar kartu level
+  // dan syarat buka foto profil tidak meleset dari angka poin yang tampil.
+  final totalPoints = progress.totalPoints;
+  final levelInfo = levelForPoints(totalPoints);
+  final nextMin = nextLevelMinPoints(totalPoints);
+
+  return summary.copyWith(
+    points: totalPoints,
+    level: levelInfo.level,
+    levelName: levelInfo.name,
+    pointsToNextLevel: nextMin != null ? nextMin - totalPoints : 0,
+  );
 });

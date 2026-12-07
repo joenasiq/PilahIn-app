@@ -3,10 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../constants/app_constants.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/gamification/data/daily_login_reward_service.dart';
+import '../../features/gamification/presentation/gamification_provider.dart';
 import '../../features/gamification/presentation/user_progress_provider.dart';
 import '../../features/gamification/presentation/widgets/daily_reward_dialog.dart';
+import '../../features/profile/domain/profile_customization.dart';
+import '../../features/profile/presentation/profile_customization_provider.dart';
 
 class CurrentBottomNavIndex extends Notifier<int> {
   @override
@@ -53,12 +57,61 @@ class _MainWrapperState extends ConsumerState<MainWrapper> {
     if (!mounted || !reward.claimed) return;
 
     ref.invalidate(userProgressProvider);
+    ref.invalidate(badgesProvider);
 
     // Tampilkan dialog saat badge streak login 7 hari terbuka.
     // Hadiah poin harian biasa diklaim otomatis agar tidak mengganggu alur.
     if (reward.badgeAwarded) {
       await DailyRewardDialog.show(context, reward);
     }
+  }
+
+  void _showCosmeticUnlockToast(List<CosmeticUnlockEvent> events) {
+    if (!mounted || events.isEmpty) return;
+    final primary = events.first;
+    final label = events.length == 1
+        ? primary.message
+        : '${primary.message} (+${events.length - 1} item lainnya)';
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF064E3B),
+        duration: const Duration(seconds: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        content: Row(
+          children: [
+            const Icon(
+              Icons.auto_awesome_rounded,
+              color: Color(0xFFFBBF24),
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+        action: SnackBarAction(
+          label: 'Pasang',
+          textColor: const Color(0xFFFBBF24),
+          onPressed: () {
+            try {
+              context.push('/profile/kustomisasi');
+            } catch (_) {}
+          },
+        ),
+      ),
+    );
   }
 
   void _onTabSelected(int index) {
@@ -70,6 +123,18 @@ class _MainWrapperState extends ConsumerState<MainWrapper> {
 
   @override
   Widget build(BuildContext context) {
+    if (AppConstants.gamificationEnabled) {
+      ref.listen<AsyncValue<ProfileCustomizationSnapshot>>(
+        profileCustomizationProvider,
+        (previous, next) {
+          final events = next.value?.pendingToasts ?? const [];
+          if (events.isEmpty || !mounted) return;
+          ref.read(profileCustomizationProvider.notifier).consumePendingToasts();
+          _showCosmeticUnlockToast(events);
+        },
+      );
+    }
+
     final currentIndex = widget.navigationShell.currentIndex;
 
     // Update provider when navigationShell.currentIndex changes

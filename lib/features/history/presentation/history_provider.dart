@@ -1,11 +1,11 @@
 import 'dart:developer' as developer;
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/ml_config.dart';
+import '../../../core/firebase/firebase_providers.dart';
 import '../../../core/guest/guest_progress_store.dart';
 import '../../../core/waste/waste_types.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -32,7 +32,10 @@ final historyRepositoryProvider = Provider<HistoryRepository>((ref) {
   if (user == null || user.isGuest) {
     return GuestHistoryRepository(ref.watch(guestProgressStoreProvider));
   }
-  return FirebaseHistoryRepository(FirebaseFirestore.instance, uid: user.id);
+  return FirebaseHistoryRepository(
+    ref.watch(firebaseFirestoreProvider),
+    uid: user.id,
+  );
 });
 
 class HistoryState {
@@ -259,6 +262,8 @@ class HistoryNotifier extends Notifier<HistoryState> {
     if (entry.id == null) return;
     try {
       await _repository.delete(entry.id!);
+      await _recomputeProgression();
+      ref.invalidate(badgesProvider);
       await refresh();
     } catch (e) {
       developer.log('Failed to delete history: $e');
@@ -268,9 +273,22 @@ class HistoryNotifier extends Notifier<HistoryState> {
   Future<void> restoreEntry(HistoryEntry entry) async {
     try {
       await _repository.restore(entry);
+      await _recomputeProgression();
+      ref.invalidate(badgesProvider);
       await refresh();
     } catch (e) {
       developer.log('Failed to restore history: $e');
+    }
+  }
+
+  Future<StreakUpdate> _recomputeProgression() async {
+    final progression = ref.read(progressionServiceProvider);
+    if (progression == null) return const StreakUpdate.unknown();
+    try {
+      return await progression.recomputeAll();
+    } catch (e) {
+      developer.log('Recompute gamifikasi gagal: $e');
+      return const StreakUpdate.unknown();
     }
   }
 
@@ -312,11 +330,7 @@ class HistoryNotifier extends Notifier<HistoryState> {
 
       var streak = const StreakUpdate.unknown();
       if (progression != null) {
-        try {
-          streak = await progression.recomputeAll();
-        } catch (e) {
-          developer.log('Recompute gamifikasi gagal: $e');
-        }
+        streak = await _recomputeProgression();
       } else {
         streak = StreakUpdate(
           previous: previousStreak,
@@ -324,6 +338,7 @@ class HistoryNotifier extends Notifier<HistoryState> {
         );
       }
 
+      ref.invalidate(badgesProvider);
       await refresh();
       return ScanSaveResult(
         points: ScanPointResult(

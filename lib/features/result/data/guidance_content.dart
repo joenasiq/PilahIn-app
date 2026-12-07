@@ -51,6 +51,17 @@ class WasteBinInfo {
   });
 }
 
+/// Model metadata video YouTube per jenis sampah.
+class GuidanceYoutubeVideo {
+  final String videoId;
+  final String title;
+
+  const GuidanceYoutubeVideo({
+    required this.videoId, 
+    required this.title
+  });
+}
+
 /// Helper untuk menurunkan tempat sampah dari kategori dan isHazardous jenis sampah.
 WasteBinInfo getWasteBinInfo(WasteType type) {
   if (type.isHazardous) {
@@ -731,5 +742,62 @@ class GuidanceContent {
   /// Mengambil tips daur ulang untuk [type] (kosong bila belum tersedia).
   static List<String> getRecycleTips(WasteType type) {
     return _recycleTips[type] ?? const [];
+  }
+
+  /// Daftar video tutorial DIY per jenis sampah.
+  static const Map<WasteType, GuidanceYoutubeVideo> _youtubeVideos = {
+    WasteType.battery: GuidanceYoutubeVideo(
+      videoId: 'LN2-JHHoIPU',
+      title: 'Cara Menangani & Membuang Limbah Baterai B3 dengan Aman',
+    ),
+    WasteType.biological: GuidanceYoutubeVideo(
+      videoId: 'kwajGch9cKA',
+      title: 'DIY Cara Membuat Kompos Sampah Dapur Tanpa Bau',
+    ),
+    WasteType.brownGlass: GuidanceYoutubeVideo(
+      videoId: 'wIr0D4-ck0U',
+      title: 'DIY Daur Ulang Botol Kaca Bekas Obat Sirup',
+    ),
+    WasteType.cardboard: GuidanceYoutubeVideo(
+      videoId: 'N4-uzi78kiw',
+      title: 'DIY Membuat Rak Buku & Kotak Arsip dari Kardus Bekas',
+    ),
+    WasteType.clothes: GuidanceYoutubeVideo(
+      videoId: 'Bvl3zFttgJk',
+      title: 'DIY Membuat Tas Belanja dari Baju Bekas',
+    ),
+    WasteType.greenGlass: GuidanceYoutubeVideo(
+      videoId: 'zS3s30eQtgE',
+      title: 'DIY Menghias Botol Kaca Sirup Menjadi Vas Bunga',
+    ),
+    WasteType.metal: GuidanceYoutubeVideo(
+      videoId: '0zpT7tFIxE0',
+      title: 'DIY Mengubah Kaleng Bekas Jadi Wadah Serbaguna & Vas',
+    ),
+    WasteType.paper: GuidanceYoutubeVideo(
+      videoId: 'Z1DER7uUvu8',
+      title: 'DIY Cara Daur Ulang Kertas Bekas di Rumah',
+    ),
+    WasteType.plastic: GuidanceYoutubeVideo(
+      videoId: 'LZHyIRVyGfY',
+      title: 'DIY Membuat Tempat Pensil dari Botol Plastik Bekas',
+    ),
+    WasteType.shoes: GuidanceYoutubeVideo(
+      videoId: 'MTYk1HtPWHw',
+      title: 'DIY Cara Memanfaatkan Sepatu Bekas yang Rusak',
+    ),
+    WasteType.trash: GuidanceYoutubeVideo(
+      videoId: '2zmdkPervGw',
+      title: 'Tutorial Membuat Ecobrick dari Sampah Plastik Residu',
+    ),
+    WasteType.whiteGlass: GuidanceYoutubeVideo(
+      videoId: 'Gig6ScTezAY',
+      title: 'DIY Membuat Vas Bunga dari Toples Kaca Bekas',
+    ),
+  };
+
+  /// Mengambil video panduan YouTube untuk [type].
+  static GuidanceYoutubeVideo? getYoutubeVideo(WasteType type) {
+    return _youtubeVideos[type];
   }
 }

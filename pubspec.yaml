@@ -48,7 +48,8 @@ dependencies:
   tflite_flutter: ^0.12.1
   image: ^4.5.4
   path_provider: ^2.1.5
-  firebase_storage: ^14.0.1
+  youtube_player_iframe: ^5.2.2
+  url_launcher: ^6.3.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
