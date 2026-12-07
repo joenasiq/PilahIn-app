@@ -16,6 +16,7 @@ import '../../features/scan/domain/classification_result.dart';
 import '../../features/gamification/presentation/mission_screen.dart';
 import '../../features/profile/presentation/profile_customization_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/voucher/presentation/voucher_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _homeNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'home');
@@ -111,6 +112,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'riwayat', // /home/riwayat
                     builder: (context, state) => const HistoryScreen(),
+                  ),
+                  GoRoute(
+                    path: 'voucher', // /home/voucher
+                    builder: (context, state) => const VoucherScreen(),
                   ),
                 ],
               ),

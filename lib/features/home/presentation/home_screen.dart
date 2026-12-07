@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../gamification/presentation/mission_provider.dart';
+import '../../gamification/presentation/user_progress_provider.dart';
 
 import 'home_provider.dart';
 import 'widgets/badge_showcase.dart';
@@ -20,6 +21,7 @@ class HomeScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final homeState = ref.watch(homeSummaryProvider);
     final dailyMission = ref.watch(featuredDailyMissionProvider).value;
+    final progress = ref.watch(userProgressProvider).value;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Beranda'), centerTitle: false),
@@ -31,34 +33,50 @@ class HomeScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (AppConstants.gamificationEnabled) ...[
-                  LevelCard(summary: summary),
+                  LevelCard(
+                    summary: summary,
+                    availablePoints: progress?.availablePoints,
+                  ),
                   const SizedBox(height: 20),
                 ],
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    Expanded(
-                      child: QuickActionButton(
-                        icon: Icons.crop_free,
-                        iconBackgroundColor: const Color(0xFF059669),
-                        label: 'Pindai Sekarang',
-                        onTap: () {
-                          context.go('/scan');
-                        },
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: QuickActionButton(
+                          icon: Icons.crop_free,
+                          iconBackgroundColor: const Color(0xFF059669),
+                          label: 'Pindai Sekarang',
+                          onTap: () {
+                            context.go('/scan');
+                          },
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: QuickActionButton(
-                        icon: Icons.menu_book,
-                        iconBackgroundColor: const Color(0xFF0284C7),
-                        label: 'Riwayat',
-                        onTap: () {
-                          context.go('/home/riwayat');
-                        },
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: QuickActionButton(
+                          icon: Icons.menu_book,
+                          iconBackgroundColor: const Color(0xFF0284C7),
+                          label: 'Riwayat',
+                          onTap: () {
+                            context.go('/home/riwayat');
+                          },
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: QuickActionButton(
+                          icon: Icons.confirmation_number_outlined,
+                          iconBackgroundColor: const Color(0xFFD97706),
+                          label: 'Tukar Poin',
+                          onTap: () {
+                            context.go('/home/voucher');
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 if (AppConstants.gamificationEnabled) ...[
                   const SizedBox(height: 20),

@@ -19,6 +19,7 @@ final userProgressProvider = FutureProvider.autoDispose<UserProgress>((
 
   final loginPoints = await ledger.getLoginPoints(userId);
   final missionPoints = await ledger.getMissionPoints(userId);
+  final spentPoints = await ledger.getSpentPoints(userId);
   final pointsToday = await ledger.getDailyPoints(userId);
 
   return UserProgress(
@@ -27,6 +28,7 @@ final userProgressProvider = FutureProvider.autoDispose<UserProgress>((
     loginPoints: loginPoints,
     badgePoints: 0,
     missionPoints: missionPoints,
+    spentPoints: spentPoints,
     pointsToday: pointsToday,
   );
 });

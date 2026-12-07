@@ -157,4 +157,22 @@ class PointsLedgerService {
     await _prefs.setInt(_missionPointsKey(userId), updated);
     return updated;
   }
+
+  static String _spentPointsKey(String userId) =>
+      'pilahin_spent_points_$userId';
+
+  // ---------------------------------------------- Poin terpakai (Voucher)
+
+  /// Total poin yang sudah ditukar dengan voucher oleh [userId].
+  Future<int> getSpentPoints(String userId) async {
+    return _prefs.getInt(_spentPointsKey(userId)) ?? 0;
+  }
+
+  /// Menambahkan [points] ke total poin terpakai. Mengembalikan total baru.
+  Future<int> addSpentPoints(String userId, int points) async {
+    if (points <= 0) return getSpentPoints(userId);
+    final updated = (await getSpentPoints(userId)) + points;
+    await _prefs.setInt(_spentPointsKey(userId), updated);
+    return updated;
+  }
 }
