@@ -4,12 +4,19 @@ import '../../domain/home_summary.dart';
 
 class LevelCard extends StatelessWidget {
   final HomeSummary summary;
+  final int? availablePoints;
 
-  const LevelCard({super.key, required this.summary});
+  const LevelCard({
+    super.key,
+    required this.summary,
+    this.availablePoints,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final displayPoints = availablePoints ?? summary.points;
+    final totalExp = summary.points;
     final isMaxLevel =
         summary.level >= kLevels.last.level && summary.pointsToNextLevel <= 0;
     final totalPoints = summary.points + summary.pointsToNextLevel;
@@ -167,52 +174,91 @@ class LevelCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // Statistik Poin & Target
+                // Statistik Poin Sekarang (kiri) & Total EXP (kanan)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.25),
+                    // Pil Poin Sekarang (saldo aktif untuk tukar voucher)
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.stars_rounded,
+                              color: Color(0xFFFBBF24),
+                              size: 18,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                '$displayPoints Poin',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.stars_rounded, color: Color(0xFFFBBF24), size: 18),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${summary.points} Poin',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                    Expanded(
-                      child: Text(
-                        isMaxLevel
-                            ? 'Level Maksimal Tercapai'
-                            : '${summary.pointsToNextLevel} Poin menuju Level ${summary.level + 1}',
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
+                    const SizedBox(width: 8),
+
+                    // Pil Total EXP rata kanan (akumulasi penentu level)
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF34D399).withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFF6EE7B7).withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.bolt_rounded,
+                              color: Color(0xFF6EE7B7),
+                              size: 18,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                '$totalExp EXP',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFECFDF5),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
                 // Progress Bar Bergradasi
                 Stack(
@@ -230,12 +276,18 @@ class LevelCard extends StatelessWidget {
                         height: 10,
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
-                            colors: [Color(0xFF34D399), Color(0xFF10B981), Color(0xFFFBBF24)],
+                            colors: [
+                              Color(0xFF34D399),
+                              Color(0xFF10B981),
+                              Color(0xFFFBBF24),
+                            ],
                           ),
                           borderRadius: BorderRadius.circular(8),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF34D399).withValues(alpha: 0.6),
+                              color: const Color(0xFF34D399).withValues(
+                                alpha: 0.6,
+                              ),
                               blurRadius: 6,
                             ),
                           ],
@@ -246,19 +298,32 @@ class LevelCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
 
-                // Persentase Progres
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    isMaxLevel
-                        ? 'Level Maksimal'
-                        : '$progressPercent% Menuju Level Berikutnya',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.65),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
+                // Target Level & Persentase Progres
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        isMaxLevel
+                            ? 'Level Maksimal Tercapai'
+                            : '${summary.pointsToNextLevel} EXP menuju Level ${summary.level + 1}',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Text(
+                      isMaxLevel ? 'Maksimal' : '$progressPercent%',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.75),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

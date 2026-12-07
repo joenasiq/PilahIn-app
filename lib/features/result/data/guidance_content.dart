@@ -747,7 +747,7 @@ class GuidanceContent {
   /// Daftar video tutorial DIY per jenis sampah.
   static const Map<WasteType, GuidanceYoutubeVideo> _youtubeVideos = {
     WasteType.battery: GuidanceYoutubeVideo(
-      videoId: 'LN2-JHHoIPU',
+      videoId: 'Mb8jN2wNgqo',
       title: 'Cara Menangani & Membuang Limbah Baterai B3 dengan Aman',
     ),
     WasteType.biological: GuidanceYoutubeVideo(
@@ -755,12 +755,12 @@ class GuidanceContent {
       title: 'DIY Cara Membuat Kompos Sampah Dapur Tanpa Bau',
     ),
     WasteType.brownGlass: GuidanceYoutubeVideo(
-      videoId: 'wIr0D4-ck0U',
-      title: 'DIY Daur Ulang Botol Kaca Bekas Obat Sirup',
+      videoId: 'TuREEO8he74',
+      title: 'DIY Kreasi Vas Bunga dari Botol Kaca Bekas Sirup',
     ),
     WasteType.cardboard: GuidanceYoutubeVideo(
-      videoId: 'N4-uzi78kiw',
-      title: 'DIY Membuat Rak Buku & Kotak Arsip dari Kardus Bekas',
+      videoId: '_HfXOcBC2rk',
+      title: 'DIY Membuat Kotak Penyimpanan & Tempat Pensil dari Kardus',
     ),
     WasteType.clothes: GuidanceYoutubeVideo(
       videoId: 'Bvl3zFttgJk',

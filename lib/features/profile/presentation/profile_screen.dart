@@ -899,9 +899,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       data: (value) => value,
       orElse: () => null,
     );
-    final totalPoints = progress?.totalPoints ?? (summary.points as int);
-    final scanPoints = progress?.scanPoints ?? 0;
-    final loginPoints = progress?.loginPoints ?? 0;
+    final availablePoints =
+        progressAsync.value?.availablePoints ?? (summary.points as int);
     final pointsToday = progress?.pointsToday ?? 0;
     final dailyLimit = progress?.dailyLimit ?? 150;
 
@@ -929,7 +928,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   iconColor: const Color(0xFFF59E0B),
                   iconBgColor: const Color(0xFFFEF3C7),
                   label: 'Poin',
-                  value: totalPoints.toString(),
+                  value: availablePoints.toString(),
                 ),
               ),
               Container(height: 36, width: 1, color: Colors.grey.shade200),
@@ -961,7 +960,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             spacing: 8,
             children: [
               Text(
-                'Scan $scanPoints • Login $loginPoints • Hari ini $pointsToday/$dailyLimit',
+                'Poin hari ini dari scan: $pointsToday/$dailyLimit',
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
               ),
               GestureDetector(
