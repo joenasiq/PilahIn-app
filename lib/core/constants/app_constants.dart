@@ -17,7 +17,7 @@ class AppConstants {
   static const String guestUserId = 'guest_id';
 
   // Gamifikasi: poin dasar sementara (dummy) khusus akun demo & tamu
-  static const int dummyBasePoints = 850;
+  static const int dummyBasePoints = 0;
 
   // Kunci penyimpanan gamifikasi (di-prefix dengan id akun)
   static const String keyDailyPointsPrefix = 'daily_points';
