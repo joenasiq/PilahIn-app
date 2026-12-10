@@ -20,6 +20,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(currentBottomNavIndexProvider) == 1) {
+        ref.read(scanControllerProvider.notifier).initializeCamera();
+      }
+    });
   }
 
   @override
@@ -37,7 +43,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
         ref.read(scanControllerProvider.notifier).initializeCamera();
       } else if (state == AppLifecycleState.inactive ||
           state == AppLifecycleState.paused) {
-        ref.read(scanControllerProvider.notifier).disposeCamera();
+        ref
+            .read(scanControllerProvider.notifier)
+            .disposeCamera(fromLifecycle: true);
       }
     }
   }

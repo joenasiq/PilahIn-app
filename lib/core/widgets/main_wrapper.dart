@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'dart:async';
 
 import '../constants/app_constants.dart';
 import '../../features/auth/presentation/auth_controller.dart';
@@ -36,11 +37,18 @@ class MainWrapper extends ConsumerStatefulWidget {
 class _MainWrapperState extends ConsumerState<MainWrapper> {
   DateTime? _lastPressedAt;
   bool _loginRewardChecked = false;
+  Timer? _toastTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkDailyReward());
+  }
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _checkDailyReward() async {
@@ -73,13 +81,14 @@ class _MainWrapperState extends ConsumerState<MainWrapper> {
         ? primary.message
         : '${primary.message} (+${events.length - 1} item lainnya)';
 
+    _toastTimer?.cancel();
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
+    final controller = messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
         backgroundColor: const Color(0xFF064E3B),
-        duration: const Duration(seconds: 4),
+        duration: const Duration(seconds: 3),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         content: Row(
           children: [
@@ -112,6 +121,13 @@ class _MainWrapperState extends ConsumerState<MainWrapper> {
         ),
       ),
     );
+
+    final timer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      controller.close();
+    });
+    _toastTimer = timer;
+    controller.closed.whenComplete(timer.cancel);
   }
 
   void _onTabSelected(int index) {
