@@ -51,21 +51,20 @@ class ScanController extends Notifier<ScanState> {
   // Sengaja bukan `late final` agar aman bila provider mengalami rebuild.
   late ScanCameraService _cameraService;
   late GalleryPickerService _galleryService;
+  bool _shouldKeepCamera = false;
 
   @override
   ScanState build() {
     _cameraService = ref.watch(scanCameraServiceProvider);
     _galleryService = ref.watch(galleryPickerServiceProvider);
-    
-    // Kita tidak bisa memanggil initializeCamera() langsung di build 
-    // karena bisa memicu side effects yang kompleks secara sinkron.
-    // Tetapi karena ScanScreen akan memanggil initializeCamera() secara eksplisit 
-    // saat tab aktif, kita biarkan inisialisasi awal kosong.
     return const ScanState();
   }
 
   Future<void> initializeCamera() async {
-    if (state.status == ScanStatus.ready || state.status == ScanStatus.loading) {
+    _shouldKeepCamera = true;
+    if (state.status == ScanStatus.ready ||
+        state.status == ScanStatus.loading ||
+        state.status == ScanStatus.takingPicture) {
       return;
     }
 
@@ -73,9 +72,23 @@ class ScanController extends Notifier<ScanState> {
 
     try {
       await _cameraService.initialize();
+
+      // Jika user sudah pindah tab saat kamera masih proses inisialisasi.
+      if (!_shouldKeepCamera) {
+        await _cameraService.dispose();
+        state = state.copyWith(status: ScanStatus.initial, isFlashOn: false);
+        return;
+      }
+
       state = state.copyWith(status: ScanStatus.ready, errorMessage: null);
     } on CameraException catch (e) {
-      if (e.code == 'CameraAccessDenied' || e.code == 'CameraAccessDeniedWithoutPrompt') {
+      if (!_shouldKeepCamera) {
+        await _cameraService.dispose();
+        state = state.copyWith(status: ScanStatus.initial, isFlashOn: false);
+        return;
+      }
+      if (e.code == 'CameraAccessDenied' ||
+          e.code == 'CameraAccessDeniedWithoutPrompt') {
         state = state.copyWith(status: ScanStatus.permissionDenied);
       } else {
         state = state.copyWith(
@@ -84,6 +97,11 @@ class ScanController extends Notifier<ScanState> {
         );
       }
     } catch (e) {
+      if (!_shouldKeepCamera) {
+        await _cameraService.dispose();
+        state = state.copyWith(status: ScanStatus.initial, isFlashOn: false);
+        return;
+      }
       state = state.copyWith(
         status: ScanStatus.error,
         errorMessage: 'Terjadi kesalahan: $e',
@@ -91,17 +109,37 @@ class ScanController extends Notifier<ScanState> {
     }
   }
 
-  Future<void> disposeCamera() async {
-    if (state.status == ScanStatus.initial || state.status == ScanStatus.error || state.status == ScanStatus.permissionDenied) {
+  Future<void> disposeCamera({bool fromLifecycle = false}) async {
+    // Saat dialog izin kamera Android muncul, sistem memicu inactive/paused
+    // di tengah proses initialize(). Abaikan agar kamera langsung menyala
+    // begitu user menekan Allow.
+    if (fromLifecycle &&
+        (state.status == ScanStatus.loading ||
+            state.status == ScanStatus.takingPicture)) {
       return;
     }
+
+    _shouldKeepCamera = false;
+
+    if (state.status == ScanStatus.initial ||
+        state.status == ScanStatus.error ||
+        state.status == ScanStatus.permissionDenied) {
+      return;
+    }
+
+    // Jika masih loading lalu user pindah tab, biarkan initializeCamera()
+    // yang menjalankan dispose begitu proses init selesai.
+    if (state.status == ScanStatus.loading) {
+      return;
+    }
+
+    state = state.copyWith(status: ScanStatus.initial, isFlashOn: false);
     await _cameraService.dispose();
-    state = state.copyWith(status: ScanStatus.initial);
   }
 
   Future<void> toggleFlash() async {
     if (state.status != ScanStatus.ready) return;
-    
+
     final newFlashState = !state.isFlashOn;
     await _cameraService.setFlash(newFlashState);
     state = state.copyWith(isFlashOn: newFlashState);
@@ -136,4 +174,5 @@ class ScanController extends Notifier<ScanState> {
   }
 }
 
-final scanControllerProvider = NotifierProvider<ScanController, ScanState>(ScanController.new);
+final scanControllerProvider =
+    NotifierProvider<ScanController, ScanState>(ScanController.new);

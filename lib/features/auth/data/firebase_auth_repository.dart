@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/firebase/scan_doc_id.dart';
 import '../../../core/guest/guest_progress_store.dart';
 import '../../gamification/data/progression_service.dart';
+import '../../gamification/data/points_ledger_service.dart';
 import '../domain/app_user.dart';
 import '../domain/auth_repository.dart';
 import '../domain/auth_validators.dart';
@@ -245,32 +246,71 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   /// Migrasi progres tamu ke akun (auto-merge):
-  /// 1. Tulis semua scan tamu ke `users/{uid}/scans` (batch; doc ID =
-  ///    `sanitizeScanDocId(scanKey)`, merge agar aman diulang).
-  /// 2. Recompute gamifikasi (poin/streak/badge/misi) — scan tamu ikut.
-  /// 3. Kosongkan [GuestProgressStore].
+  /// 1. Tulis semua scan tamu ke `users/{uid}/scans`, recompute gamifikasi,
+  ///    lalu kosongkan [GuestProgressStore].
+  /// 2. Pindahkan poin lokal tamu di [PointsLedgerService] (login, misi,
+  ///    poin harian, klaim) ke akun [uid], lalu hapus bersih data lokal tamu
+  ///    agar sesi tamu berikutnya mulai dari 0.
   Future<void> _mergeGuestProgress(String uid) async {
+    // 1. Migrasi riwayat scan tamu ke Firestore (jika ada).
     final guestScans = _guestStore.loadScans();
-    if (guestScans.isEmpty) return;
+    if (guestScans.isNotEmpty) {
+      final scansRef =
+          _firestore.collection('users').doc(uid).collection('scans');
+      final batch = _firestore.batch();
+      for (final scan in guestScans) {
+        final data = scan.toMap()..remove('id');
+        data['user_id'] = uid;
+        data['scan_key'] = scan.scanKey;
+        batch.set(
+          scansRef.doc(sanitizeScanDocId(scan.scanKey)),
+          data,
+          SetOptions(merge: true),
+        );
+      }
+      await batch.commit();
 
-    final scansRef =
-        _firestore.collection('users').doc(uid).collection('scans');
-    final batch = _firestore.batch();
-    for (final scan in guestScans) {
-      final data = scan.toMap()..remove('id');
-      data['user_id'] = uid;
-      data['scan_key'] = scan.scanKey;
-      batch.set(
-        scansRef.doc(sanitizeScanDocId(scan.scanKey)),
-        data,
-        SetOptions(merge: true),
-      );
+      await ProgressionService(_firestore, uid: uid).recomputeAll();
+      await _guestStore.clear();
     }
-    await batch.commit();
 
-    await ProgressionService(_firestore, uid: uid).recomputeAll();
+    // 2. Migrasi & bersihkan data poin lokal tamu di SharedPreferences.
+    final rawGuestId = AppUser.guest().id;
+    final guestId = rawGuestId.isEmpty ? AppConstants.demoUserId : rawGuestId;
+    if (guestId == uid) return;
 
-    await _guestStore.clear();
+    final ledger = PointsLedgerService(_prefs);
+    final guestLoginPoints = await ledger.getLoginPoints(guestId);
+    final guestMissionPoints = await ledger.getMissionPoints(guestId);
+    final guestDailyPoints = await ledger.getDailyPoints(guestId);
+    final guestClaimedMissions = await ledger.getClaimedMissionKeys(guestId);
+    final guestClaimedBadges = await ledger.getClaimedBadgeIds(guestId);
+    final guestLastClaim = await ledger.getLastLoginClaim(guestId);
+    final guestStreak = await ledger.getLoginStreak(guestId);
+
+    if (guestLoginPoints > 0) {
+      await ledger.addLoginPoints(uid, guestLoginPoints);
+    }
+    if (guestMissionPoints > 0) {
+      await ledger.addMissionPoints(uid, guestMissionPoints);
+    }
+    if (guestDailyPoints > 0) {
+      await ledger.addDailyPoints(uid, guestDailyPoints);
+    }
+    for (final key in guestClaimedMissions) {
+      await ledger.claimMission(uid, key);
+    }
+    for (final badgeId in guestClaimedBadges) {
+      await ledger.claimBadge(uid, badgeId);
+    }
+    if (guestLastClaim != null && await ledger.getLastLoginClaim(uid) == null) {
+      await ledger.setLastLoginClaim(uid, guestLastClaim);
+      if (guestStreak > 0) {
+        await ledger.setLoginStreak(uid, guestStreak);
+      }
+    }
+
+    await ledger.clearUser(guestId);
   }
 
   String _defaultDisplayName(User user) {

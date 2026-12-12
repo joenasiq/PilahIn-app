@@ -20,9 +20,17 @@ abstract class ScanCameraService {
 class CameraPackageService implements ScanCameraService {
   CameraController? _controller;
   List<CameraDescription> _cameras = [];
+  Future<void>? _disposeFuture;
 
   @override
   Future<void> initialize() async {
+    if (_disposeFuture != null) {
+      await _disposeFuture;
+    }
+    if (_controller != null) {
+      await dispose();
+    }
+
     _cameras = await availableCameras();
     if (_cameras.isEmpty) {
       throw Exception('Tidak ada kamera yang ditemukan di perangkat ini.');
@@ -33,20 +41,37 @@ class CameraPackageService implements ScanCameraService {
       orElse: () => _cameras.first,
     );
 
-    _controller = CameraController(
+    final controller = CameraController(
       backCamera,
       ResolutionPreset.high,
       enableAudio: false,
       imageFormatGroup: ImageFormatGroup.jpeg,
     );
+    _controller = controller;
 
-    await _controller!.initialize();
+    try {
+      await controller.initialize();
+    } catch (_) {
+      await dispose();
+      rethrow;
+    }
   }
 
   @override
   Future<void> dispose() async {
-    await _controller?.dispose();
+    final controller = _controller;
     _controller = null;
+    if (controller == null) return;
+
+    final future = controller.dispose();
+    _disposeFuture = future;
+    try {
+      await future;
+    } finally {
+      if (_disposeFuture == future) {
+        _disposeFuture = null;
+      }
+    }
   }
 
   @override
@@ -54,7 +79,7 @@ class CameraPackageService implements ScanCameraService {
     if (_controller == null || !_controller!.value.isInitialized) {
       return null;
     }
-    
+
     if (_controller!.value.isTakingPicture) {
       return null;
     }
