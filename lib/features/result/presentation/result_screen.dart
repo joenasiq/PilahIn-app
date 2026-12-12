@@ -10,6 +10,7 @@ import '../../scan/domain/classification_result.dart';
 import '../../scan/data/scan_image_cropper.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/ml_config.dart';
+import '../../../core/audio/app_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../gamification/domain/points_policy.dart';
 import '../../gamification/presentation/widgets/streak_reward_dialog.dart';
@@ -77,6 +78,12 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               .then((outcome) async {
                 if (!context.mounted) return;
                 setState(() => _pointResult = outcome.points);
+
+                // Suara poin diputar di sini, bukan di PointRewardDialog:
+                // dialog itu hanya terbuka saat chip reward diketuk.
+                if (outcome.points.points > 0) {
+                  AppSoundService.play(AppSound.pointsUp);
+                }
 
                 // Rayakan streak yang bertambah (termasuk scan pertama).
                 if (!AppConstants.gamificationEnabled) return;

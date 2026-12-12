@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/audio/app_sound_service.dart';
 import '../../data/daily_login_reward_service.dart';
 
 /// Dialog hadiah login harian.
@@ -9,6 +10,8 @@ class DailyRewardDialog extends StatelessWidget {
   const DailyRewardDialog({super.key, required this.reward});
 
   static Future<void> show(BuildContext context, DailyLoginReward reward) {
+    // Dialog ini hanya dipanggil saat ada lencana terbuka (lihat MainWrapper).
+    AppSoundService.play(AppSound.badgeUnlock);
     return showDialog<void>(
       context: context,
       builder: (ctx) => DailyRewardDialog(reward: reward),

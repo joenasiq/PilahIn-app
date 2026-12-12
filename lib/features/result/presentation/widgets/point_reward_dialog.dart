@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/audio/app_sound_service.dart';
+
 /// Dialog perayaan reward poin dengan animasi partikel, koin berputar elastis, dan counter poin.
 class PointRewardDialog extends StatefulWidget {
   final int pointsEarned;
@@ -15,6 +17,8 @@ class PointRewardDialog extends StatefulWidget {
 
   static Future<void> show(BuildContext context, {required int pointsEarned}) {
     HapticFeedback.mediumImpact();
+    // Tidak di-await: dialog harus tampil segera tanpa menunggu audio.
+    AppSoundService.play(AppSound.pointsUp);
     return showGeneralDialog(
       context: context,
       barrierDismissible: true,
