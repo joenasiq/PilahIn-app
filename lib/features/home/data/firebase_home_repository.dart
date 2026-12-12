@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../gamification/domain/progress_calculator.dart';
 import '../../gamification/domain/reference_data.dart';
+import '../../gamification/domain/streak_update.dart';
 import '../domain/daily_mission.dart';
 import '../domain/home_summary.dart';
 import 'home_repository.dart';
@@ -28,7 +29,18 @@ class FirebaseHomeRepository implements HomeRepository {
     final userSnap = await _firestore.collection('users').doc(uid).get();
     final userData = userSnap.data() ?? const <String, dynamic>{};
     final points = (userData['total_points'] as int?) ?? 0;
-    final streak = (userData['current_streak'] as int?) ?? 0;
+    // `current_streak` hanya ditulis ulang saat ada scan/hapus, jadi bisa basi
+    // bila rantai putus tanpa recompute. Pakai penanda kesegaran
+    // `streak_updated_on` (bukan `last_active_date`, yang bisa bertanggal
+    // masa depan saat jam perangkat dimundurkan).
+    final storedStreak = (userData['current_streak'] as int?) ?? 0;
+    final streak = isStoredStreakFresh(
+      streakUpdatedOn: userData['streak_updated_on'] as String?,
+      lastActiveDate: userData['last_active_date'] as String?,
+      now: now,
+    )
+        ? storedStreak
+        : 0;
     final storedBest = (userData['best_streak'] as int?) ?? 0;
     final bestStreak = storedBest > streak ? storedBest : streak;
 

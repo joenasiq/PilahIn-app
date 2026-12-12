@@ -166,7 +166,19 @@ class ProgressionService {
     final totalPoints = scanPointsSum + badgeRewardSum + missionRewardSum;
     final storedBest = (userData['best_streak'] as int?) ?? 0;
     final bestStreak = storedBest > agg.streak ? storedBest : agg.streak;
-    final previousStreak = (userData['current_streak'] as int?) ?? 0;
+
+    // Streak sebelumnya tidak boleh dibaca mentah dari `current_streak`:
+    // nilai itu bisa basi bila rantai putus tanpa ada recompute (mis. user
+    // tidak memindai beberapa hari). Helper ini memeriksa
+    // `streak_updated_on` agar pemindaian yang memulai rantai baru tetap
+    // dianggap 0 -> 1.
+    final streak = resolveStreakUpdate(
+      storedStreak: (userData['current_streak'] as int?) ?? 0,
+      streakUpdatedOn: userData['streak_updated_on'] as String?,
+      lastActiveDate: userData['last_active_date'] as String?,
+      computedStreak: agg.streak,
+      now: now,
+    );
 
     batch.set(
       _userDoc,
@@ -175,12 +187,15 @@ class ProgressionService {
         'current_streak': agg.streak,
         'best_streak': bestStreak,
         'last_active_date': lastActiveDate,
+        // Tanggal recompute ini dijalankan; dipakai untuk menilai apakah
+        // streak tersimpan masih segar (lihat isStoredStreakFresh).
+        'streak_updated_on': dateKey(now),
       },
       SetOptions(merge: true),
     );
 
     await batch.commit();
 
-    return StreakUpdate(previous: previousStreak, current: agg.streak);
+    return streak;
   }
 }

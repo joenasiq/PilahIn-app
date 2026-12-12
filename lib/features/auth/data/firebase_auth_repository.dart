@@ -239,6 +239,7 @@ class FirebaseAuthRepository implements AuthRepository {
       'current_streak': 0,
       'best_streak': 0,
       'last_active_date': null,
+      'streak_updated_on': null,
       'created_at': Timestamp.now(),
     };
     await ref.set(data, SetOptions(merge: true));
