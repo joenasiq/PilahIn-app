@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/audio/app_sound_service.dart';
+
 /// Popup perayaan ketika streak scan bertambah.
 ///
 /// Menampilkan api yang berkobar dengan animasi satu kali (3 detik) lalu
@@ -15,6 +17,8 @@ class StreakRewardDialog extends StatefulWidget {
 
   static Future<void> show(BuildContext context, {required int streakDays}) {
     HapticFeedback.mediumImpact();
+    // Tidak di-await: dialog harus tampil segera tanpa menunggu audio.
+    AppSoundService.play(AppSound.streakUp);
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
