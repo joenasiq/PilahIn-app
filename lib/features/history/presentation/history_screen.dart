@@ -177,6 +177,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     );
   }
 
+  /// Jenis sampah yang relevan dengan filter kategori aktif.
+  ///
+  /// Saat kategori dipilih, hanya sub-kategori pada kategori itu yang
+  /// ditampilkan agar tidak muncul pilihan yang pasti kosong.
+  List<WasteType> _wasteTypesForFilter(HistoryState state) {
+    final category = state.filterCategory;
+    if (category == null) return WasteType.values;
+    return WasteType.values.where((type) => type.category == category).toList();
+  }
+
   void _showWasteTypeFilterSheet(
     BuildContext context,
     HistoryState state,
@@ -238,7 +248,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                         Navigator.pop(ctx);
                       },
                     ),
-                    ...WasteType.values.map((type) {
+                    ..._wasteTypesForFilter(state).map((type) {
                       final isSelected = state.filterWasteType == type;
                       return ListTile(
                         leading: Icon(
