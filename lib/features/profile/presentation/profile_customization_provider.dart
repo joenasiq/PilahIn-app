@@ -41,9 +41,33 @@ class ProfileCustomizationNotifier
     extends AsyncNotifier<ProfileCustomizationSnapshot> {
   @override
   Future<ProfileCustomizationSnapshot> build() async {
-    final user = ref.watch(authControllerProvider).value;
+    final authState = ref.watch(authControllerProvider);
+    final user = authState.value;
     final userId = ref.watch(currentUserIdProvider);
     final repo = ref.watch(profileCustomizationRepositoryProvider);
+
+    // Jangan evaluasi unlock/toast saat belum login (halaman login/register)
+    // atau saat sesi sedang transisi (loading login/logout).
+    if (authState.isLoading || user == null) {
+      final stored = await repo.load(userId);
+      final evaluation = evaluateCustomizationUnlocks(
+        stored: stored,
+        isLoggedIn: false,
+        totalScans: 0,
+        completedDailyQuestNow: false,
+        currentLevel: 1,
+        bestStreakDays: 0,
+        badges: _fallbackLockedBadges(),
+      );
+      return ProfileCustomizationSnapshot(
+        state: stored,
+        borderProgress: evaluation.borderProgress,
+        bannerProgress: evaluation.bannerProgress,
+        titles: evaluation.titles,
+        pendingToasts: const [],
+      );
+    }
+
     final historyRepo = ref.watch(historyRepositoryProvider);
     final prefs = ref.watch(sharedPreferencesProvider);
 
@@ -90,7 +114,7 @@ class ProfileCustomizationNotifier
       (m) => m.status == 'selesai' || m.status == 'selesai-diklaim',
     );
 
-    final isLoggedIn = user != null && !user.isGuest;
+    final isLoggedIn = !user.isGuest;
     final currentLevel = homeSummary?.level ?? 1;
     final bestStreak =
         homeSummary?.bestStreakDays ?? homeSummary?.streakDays ?? 0;

@@ -175,4 +175,16 @@ class PointsLedgerService {
     await _prefs.setInt(_spentPointsKey(userId), updated);
     return updated;
   }
+
+  /// Menghapus seluruh data poin & klaim lokal milik [userId]
+  /// (dipakai setelah progres tamu dipindahkan ke akun terdaftar).
+  Future<void> clearUser(String userId) async {
+    await _prefs.remove(_dailyKey(userId));
+    await _prefs.remove(_loginKey(userId));
+    await _prefs.remove(_streakKey(userId));
+    await _prefs.remove(_lastClaimKey(userId));
+    await _prefs.remove(_claimedBadgesKey(userId));
+    await _prefs.remove(_claimedMissionsKey(userId));
+    await _prefs.remove(_missionPointsKey(userId));
+  }
 }

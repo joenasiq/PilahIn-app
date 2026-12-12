@@ -61,12 +61,13 @@ class FirebaseHistoryRepository implements HistoryRepository {
   @override
   Future<List<HistoryEntry>> getAll(
       {WasteCategory? category, String? userId}) async {
-    Query<Map<String, dynamic>> query = _scans;
-    if (category != null) {
-      final label = category == WasteCategory.organik ? 'organik' : 'anorganik';
-      query = query.where('category', isEqualTo: label);
-    }
-    final snapshot = await query.orderBy('created_at', descending: true).get();
+    // Filter kategori sengaja TIDAK dilakukan di sisi server:
+    // - kombinasi where('category') + orderBy('created_at') menuntut composite
+    //   index yang tidak tersedia (menyebabkan FAILED_PRECONDITION);
+    // - pemetaan intId -> docId harus selalu dibangun dari daftar lengkap,
+    //   kalau tidak `delete` bisa menghapus dokumen yang salah saat filter aktif.
+    // Pemfilteran kategori dilakukan di klien oleh [HistoryNotifier.refresh].
+    final snapshot = await _scans.orderBy('created_at', descending: true).get();
 
     _docIdsByIntId.clear();
     final entries = <HistoryEntry>[];
@@ -76,10 +77,8 @@ class FirebaseHistoryRepository implements HistoryRepository {
       entries.add(_fromDoc(doc, id: i + 1));
     }
 
-    if (category == null) {
-      _cachedAll = List.unmodifiable(entries);
-      _cachedAt = DateTime.now();
-    }
+    _cachedAll = List.unmodifiable(entries);
+    _cachedAt = DateTime.now();
     return entries;
   }
 

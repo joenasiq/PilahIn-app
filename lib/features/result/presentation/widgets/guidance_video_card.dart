@@ -219,7 +219,7 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
         Image.network(
           _thumbnailUrl,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Container(color: Colors.grey.shade900),
+          errorBuilder: (_, _, _) => Container(color: Colors.grey.shade900),
         ),
         Container(color: Colors.black.withAlpha(175)),
         Center(

@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:go_router/go_router.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../gamification/presentation/user_progress_provider.dart';
 import '../data/voucher_catalog.dart';
 import '../domain/voucher.dart';
@@ -214,6 +216,21 @@ class _VoucherScreenState extends ConsumerState<VoucherScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(authControllerProvider).value;
+    final isGuest = user?.isGuest ?? true;
+
+    if (isGuest) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'Tukar Poin',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: _buildGuestLoginView(context),
+      );
+    }
+
     final progressAsync = ref.watch(userProgressProvider);
     final redeemedAsync = ref.watch(redeemedVouchersProvider);
 
@@ -272,7 +289,7 @@ class _VoucherScreenState extends ConsumerState<VoucherScreen> {
                       ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                         itemCount: kVoucherCatalog.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
                           final voucher = kVoucherCatalog[index];
                           return _buildCatalogCard(
@@ -327,7 +344,7 @@ class _VoucherScreenState extends ConsumerState<VoucherScreen> {
                           return ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                             itemCount: vouchers.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: 12),
                             itemBuilder: (context, index) {
                               return _buildRedeemedCard(vouchers[index]);
@@ -695,6 +712,92 @@ class _VoucherScreenState extends ConsumerState<VoucherScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+  Widget _buildGuestLoginView(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.grey.shade200),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF059669).withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 44,
+                  color: Color(0xFF059669),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Login Terlebih Dahulu',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Silakan masuk atau daftar akun terlebih dahulu sebelum menukar poin dengan voucher.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: Colors.grey.shade600,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    ref.read(authControllerProvider.notifier).logout();
+                    try {
+                      context.go('/login');
+                    } catch (_) {}
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    elevation: 0,
+                  ),
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: const Text(
+                    'Masuk / Daftar Akun',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

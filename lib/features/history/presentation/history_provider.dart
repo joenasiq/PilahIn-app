@@ -181,11 +181,9 @@ class HistoryNotifier extends Notifier<HistoryState> {
   Future<void> refresh() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      // 1. Fetch filtered by category in SQL
-      final rawEntries = await _repository.getAll(
-        userId: _userId,
-        category: state.filterCategory,
-      );
+      // 1. Ambil seluruh riwayat tanpa filter server-side; kategori & jenis
+      //    disaring di klien di bawah (lihat langkah 2).
+      final rawEntries = await _repository.getAll(userId: _userId);
 
       // 2. Filter gabungan kategori & jenis sampah (AND)
       List<HistoryEntry> filteredEntries = rawEntries;
@@ -236,11 +234,18 @@ class HistoryNotifier extends Notifier<HistoryState> {
   }
 
   void setFilterCategory(WasteCategory? category) {
-    if (category == null) {
-      state = state.clearCategoryFilter();
-    } else {
-      state = state.copyWith(filterCategory: category);
-    }
+    final next = category == null
+        ? state.clearCategoryFilter()
+        : state.copyWith(filterCategory: category);
+
+    // Sub-kategori yang tidak cocok dengan kategori baru pasti menghasilkan
+    // daftar kosong, jadi ikut direset.
+    final selectedType = next.filterWasteType;
+    final shouldResetType = selectedType != null &&
+        category != null &&
+        selectedType.category != category;
+
+    state = shouldResetType ? next.clearWasteTypeFilter() : next;
     refresh();
   }
 
