@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/audio/app_sound_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/badge.dart';
 import '../badge_colors.dart';
 import '../badge_icons.dart';
+
+/// ID lencana yang efek suaranya sudah pernah diputar.
+const String _soundSeenKey = 'badge_sound_seen';
 
 class BadgeDetailSheet extends StatelessWidget {
   final AppBadge badge;
@@ -14,12 +19,29 @@ class BadgeDetailSheet extends StatelessWidget {
   const BadgeDetailSheet({super.key, required this.badge});
 
   static Future<void> show(BuildContext context, AppBadge badge) {
+    // Tidak di-await: sheet harus terbuka segera tanpa menunggu preferensi.
+    _playSoundIfNewlyOpen(badge);
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => BadgeDetailSheet(badge: badge),
     );
+  }
+
+  /// Putar suara lencana sekali saja per akun, dan hanya untuk lencana yang
+  /// sudah terbuka. Menjelajah lencana terkunci tetap senyap.
+  static Future<void> _playSoundIfNewlyOpen(AppBadge badge) async {
+    if (!badge.isOpen) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final seen = prefs.getStringList(_soundSeenKey) ?? const <String>[];
+      if (seen.contains(badge.id)) return;
+      await prefs.setStringList(_soundSeenKey, [...seen, badge.id]);
+      await AppSoundService.play(AppSound.badgeUnlock);
+    } catch (_) {
+      // Gagal membaca preferensi tidak boleh menghalangi dialog.
+    }
   }
 
   IconData _getIcon(String key) => badgeIconFor(key);
