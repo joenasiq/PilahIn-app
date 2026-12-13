@@ -55,6 +55,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
 
   # Dipakai pada test unit untuk mengganti direktori temporary.
   path_provider_platform_interface: ^2.1.3
