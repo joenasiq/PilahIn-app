@@ -72,6 +72,9 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+  # Generator splash screen native (Android).
+  flutter_native_splash: ^2.4.0
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
@@ -84,6 +87,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/images/
     - assets/models/pilahin_yolov8n.tflite
     - assets/models/labels.txt
     - assets/audio/
@@ -122,6 +126,17 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+flutter_native_splash:
+  color: "#FFFFFF"
+  image: assets/splash/splash_logo.png
+  android: true
+  ios: false
+  web: false
+  android_12:
+    color: "#FFFFFF"
+    image: assets/images/logo_pilahin.jpeg
+    icon_background_color: "#FFFFFF"
 
 dependency_overrides:
   objective_c: 9.4.0
