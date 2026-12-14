@@ -74,10 +74,9 @@ void main() {
       // Tunggu FutureProvider selesai
       await tester.pumpAndSettle();
 
-      // Cek teks dari data dummy
-      expect(find.textContaining('Level 3: Penyelamat Bumi'), findsOneWidget);
-      // 850 poin dasar demo + 2 poin hadiah login hari pertama
-      expect(find.text('852 Poin'), findsOneWidget);
+      // Cek teks dari data dummy (dummyBasePoints = 0 + 2 poin hadiah login hari pertama)
+      expect(find.textContaining('Level 1: Pemilah Pemula'), findsOneWidget);
+      expect(find.text('2 Poin'), findsOneWidget);
       expect(find.text('7 Hari Beruntun!'), findsOneWidget);
       // Badge yang sudah didapat tampil di Beranda (mock punya 6 badge terbuka).
       expect(find.text('Lencana Saya'), findsOneWidget);

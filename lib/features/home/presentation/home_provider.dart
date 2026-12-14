@@ -29,13 +29,40 @@ final homeSummaryProvider = FutureProvider.autoDispose<HomeSummary>((
   ref,
 ) async {
   final user = ref.watch(authControllerProvider).value;
+  if (user == null) {
+    return HomeSummary(
+      userName: 'Tamu',
+      levelName: kLevels.first.name,
+      level: kLevels.first.level,
+      points: 0,
+      pointsToNextLevel: nextLevelMinPoints(0) ?? 0,
+      streakDays: 0,
+      unlockedBadges: 0,
+      totalBadges: kBadges.length,
+      dailyMissions: const [],
+    );
+  }
+
   final repository = ref.watch(homeRepositoryProvider);
   final isDemoOrGuest = ref.watch(isDemoOrGuestProvider);
   UserProgress progress;
   try {
     progress = await ref.watch(userProgressProvider.future);
   } on StateError catch (e) {
-    if (!ref.mounted || e.message.contains('disposed during loading state')) {
+    if (!ref.mounted) {
+      return HomeSummary(
+        userName: user.isGuest ? 'Tamu' : user.displayName,
+        levelName: kLevels.first.name,
+        level: kLevels.first.level,
+        points: 0,
+        pointsToNextLevel: nextLevelMinPoints(0) ?? 0,
+        streakDays: 0,
+        unlockedBadges: 0,
+        totalBadges: kBadges.length,
+        dailyMissions: const [],
+      );
+    }
+    if (e.message.contains('disposed during loading state')) {
       progress = const UserProgress(
         basePoints: 0,
         scanPoints: 0,
@@ -48,9 +75,7 @@ final homeSummaryProvider = FutureProvider.autoDispose<HomeSummary>((
     }
   }
 
-  final userName = user != null
-      ? (user.isGuest ? 'Tamu' : user.displayName)
-      : 'Tamu';
+  final userName = user.isGuest ? 'Tamu' : user.displayName;
 
   final summary = await repository.getHomeSummary(
     userName: userName,

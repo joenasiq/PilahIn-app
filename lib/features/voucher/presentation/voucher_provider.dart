@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/firebase/firebase_providers.dart';
@@ -9,10 +10,11 @@ import '../data/firebase_voucher_repository.dart';
 import '../domain/voucher.dart';
 import '../domain/voucher_repository.dart';
 
-/// Repository voucher hanya aktif untuk akun terdaftar (null untuk tamu).
+/// Repository voucher hanya aktif untuk akun terdaftar (null untuk tamu
+/// atau lingkungan test tanpa inisialisasi Firebase).
 final voucherRepositoryProvider = Provider<VoucherRepository?>((ref) {
   final user = ref.watch(authControllerProvider).value;
-  if (user == null || user.isGuest) return null;
+  if (user == null || user.isGuest || Firebase.apps.isEmpty) return null;
 
   return FirebaseVoucherRepository(
     ref.watch(firebaseFirestoreProvider),

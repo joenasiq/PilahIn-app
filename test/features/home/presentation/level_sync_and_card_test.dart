@@ -95,7 +95,7 @@ void main() {
 
       expect(find.text('Level 50: Legenda Ekosistem'), findsOneWidget);
       expect(find.text('Level Maksimal Tercapai'), findsOneWidget);
-      expect(find.text('Level Maksimal'), findsOneWidget);
+      expect(find.text('Maksimal'), findsOneWidget);
       expect(find.textContaining('Level 51'), findsNothing);
     });
   });

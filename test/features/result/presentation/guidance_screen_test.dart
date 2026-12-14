@@ -7,6 +7,7 @@ import 'package:pilahin_app/features/result/data/guidance_content.dart';
 import 'package:pilahin_app/features/result/data/guidance_media.dart';
 import 'package:pilahin_app/features/result/presentation/guidance_screen.dart';
 import 'package:pilahin_app/features/result/presentation/result_screen.dart';
+import 'package:pilahin_app/features/result/presentation/widgets/guidance_video_card.dart';
 import 'package:pilahin_app/features/scan/domain/classification_result.dart';
 import 'package:pilahin_app/features/scan/presentation/classification_controller.dart';
 
@@ -43,7 +44,7 @@ void main() {
   }
 
   group('GuidanceScreen Widget Tests', () {
-    testWidgets('Panduan Kardus menampilkan langkah pengolahan dan kartu tempat sampah', (tester) async {
+    testWidgets('Panduan Kardus menampilkan kartu video, tempat sampah, dan tips pengolahan', (tester) async {
       final cardboardResult = ClassificationResult(
         wasteType: WasteType.cardboard,
         confidence: 0.95,
@@ -66,10 +67,13 @@ void main() {
       expect(find.text('Kardus'), findsWidgets);
       expect(find.text('Buang ke: tempat sampah kuning'), findsOneWidget);
 
-      // Bagian Cara Pengolahan dan langkah kardus
-      expect(find.text('Cara Pengolahan'), findsOneWidget);
-      expect(find.text('Buka dan Bersihkan'), findsOneWidget);
-      expect(find.text('Pipihkan Kardus'), findsOneWidget);
+      // Bagian Contoh Cara Pengolahan dan kartu video YouTube kardus
+      expect(find.text('Contoh Cara Pengolahan'), findsOneWidget);
+      expect(find.byType(GuidanceVideoCard), findsOneWidget);
+      expect(
+        find.text('DIY Membuat Kotak Penyimpanan & Tempat Pensil dari Kardus'),
+        findsOneWidget,
+      );
 
       // Kartu Boleh dilakukan & Hindari
       expect(find.text('Boleh dilakukan'), findsOneWidget);
@@ -79,7 +83,7 @@ void main() {
       expect(find.text('Ide Pemanfaatan Kembali'), findsOneWidget);
     });
 
-    testWidgets('Placeholder tampil saat media kosong dan flag true, tersembunyi saat false', (tester) async {
+    testWidgets('Kartu video menampilkan fallback YouTube aman saat WebView tidak tersedia', (tester) async {
       final cardboardResult = ClassificationResult(
         wasteType: WasteType.cardboard,
         confidence: 0.95,
@@ -88,70 +92,41 @@ void main() {
         timestamp: DateTime.now(),
       );
 
-      final emptyResolver = FakeGuidanceMediaResolver();
-
-      // 1. Saat showMediaPlaceholders = true
-      AppConstants.showMediaPlaceholders = true;
       await tester.pumpWidget(
-        createGuidanceTestWidget(
-          result: cardboardResult,
-          resolver: emptyResolver,
-        ),
+        createGuidanceTestWidget(result: cardboardResult),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Video panduan belum tersedia'), findsOneWidget);
-      expect(find.text('Foto langkah belum tersedia'), findsWidgets);
-
-      // 2. Saat showMediaPlaceholders = false
-      AppConstants.showMediaPlaceholders = false;
-      await tester.pumpWidget(
-        createGuidanceTestWidget(
-          result: cardboardResult,
-          resolver: emptyResolver,
-        ),
+      // Di lingkungan widget test tanpa WebViewPlatform, fallback aman tampil.
+      expect(find.byType(GuidanceVideoCard), findsOneWidget);
+      expect(
+        find.text('Video tidak dapat diputar langsung di aplikasi'),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Video panduan belum tersedia'), findsNothing);
-      expect(find.text('Foto langkah belum tersedia'), findsNothing);
+      expect(find.text('Tonton di YouTube'), findsOneWidget);
+      expect(find.text('Coba Lagi'), findsOneWidget);
     });
 
-    testWidgets('Foto langkah tampil di langkah yang benar saat resolver menyediakan gambar', (tester) async {
-      final cardboardResult = ClassificationResult(
-        wasteType: WasteType.cardboard,
-        confidence: 0.95,
+    testWidgets('Kartu video menampilkan tombol pintas YouTube untuk setiap jenis sampah', (tester) async {
+      final biologicalResult = ClassificationResult(
+        wasteType: WasteType.biological,
+        confidence: 0.92,
         imagePath: 'dummy.jpg',
         isUncertain: false,
         timestamp: DateTime.now(),
       );
 
-      final mockResolver = FakeGuidanceMediaResolver({
-        WasteType.cardboard: const GuidanceMedia(
-          stepImages: {
-            1: 'assets/guidance/cardboard/step_1.jpg',
-            // Langkah 2, 3, 4, 5 tidak ada foto
-          },
-        ),
-      });
-
       await tester.pumpWidget(
-        createGuidanceTestWidget(
-          result: cardboardResult,
-          resolver: mockResolver,
-        ),
+        createGuidanceTestWidget(result: biologicalResult),
       );
       await tester.pumpAndSettle();
 
-      // Terdapat widget gambar aset untuk langkah 1
-      final imageFinder = find.byType(Image);
-      expect(imageFinder, findsWidgets);
-
-      // Langkah 1 memiliki indikator 'Ketuk untuk perbesar'
-      expect(find.text('Ketuk untuk perbesar'), findsOneWidget);
-
-      // Placeholder langkah tetap ada untuk langkah-langkah yang belum ada foto (jika flag true)
-      expect(find.text('Foto langkah belum tersedia'), findsWidgets);
+      expect(find.byType(GuidanceVideoCard), findsOneWidget);
+      expect(
+        find.text('DIY Cara Membuat Kompos Sampah Dapur Tanpa Bau'),
+        findsOneWidget,
+      );
+      expect(find.text('YouTube'), findsOneWidget);
     });
 
     testWidgets('Banner peringatan B3 hanya muncul untuk baterai dan tidak muncul untuk jenis lain', (tester) async {

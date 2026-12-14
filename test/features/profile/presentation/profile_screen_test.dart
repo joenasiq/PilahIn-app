@@ -276,7 +276,7 @@ void main() {
 
       // Akun non-demo: poin hanya dari scan (3 × 10) + breakdown harian
       expect(find.text('30'), findsOneWidget);
-      expect(find.text('Scan 30 • Login 0 • Hari ini 0/150'), findsOneWidget);
+      expect(find.text('Poin hari ini dari scan: 0/150'), findsOneWidget);
     },
   );
 

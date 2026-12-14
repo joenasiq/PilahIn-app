@@ -253,7 +253,7 @@ void main() {
       expect(find.byType(GuidanceScreen), findsOneWidget);
       // Chip jenis dan judul menggunakan nama jenis: Kardus
       expect(find.text('Kardus'), findsWidgets);
-      expect(find.text('Cara Pengolahan'), findsOneWidget);
+      expect(find.text('Contoh Cara Pengolahan'), findsOneWidget);
 
       // Back
       final backBtn = find.byIcon(Icons.arrow_back).first;

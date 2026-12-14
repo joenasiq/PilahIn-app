@@ -23,7 +23,7 @@ class GuidanceVideoCard extends StatefulWidget {
 
 class _GuidanceVideoCardState extends State<GuidanceVideoCard>
     with WidgetsBindingObserver {
-  late YoutubePlayerController _controller;
+  YoutubePlayerController? _controller;
   StreamSubscription<YoutubePlayerValue>? _playerSub;
   bool _hasError = false;
   int _retryCount = 0;
@@ -39,31 +39,39 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
   }
 
   void _initController() {
-    _controller = YoutubePlayerController.fromVideoId(
-      videoId: widget.videoId,
-      autoPlay: false,
-      params: const YoutubePlayerParams(
-        // Wajib di Android WebView agar tidak terkena YouTube Error 152 / 153
-        origin: 'https://www.youtube-nocookie.com',
-        showControls: true,
-        showFullscreenButton: true,
-        mute: false,
-        enableCaption: true,
-        captionLanguage: 'id',
-        strictRelatedVideos: true,
-      ),
-    );
+    try {
+      final controller = YoutubePlayerController.fromVideoId(
+        videoId: widget.videoId,
+        autoPlay: false,
+        params: const YoutubePlayerParams(
+          // Wajib di Android WebView agar tidak terkena YouTube Error 152 / 153
+          origin: 'https://www.youtube-nocookie.com',
+          showControls: true,
+          showFullscreenButton: true,
+          mute: false,
+          enableCaption: true,
+          captionLanguage: 'id',
+          strictRelatedVideos: true,
+        ),
+      );
+      _controller = controller;
+      _hasError = false;
 
-    _playerSub = _controller.listen((value) {
-      if (value.hasError && !_hasError && mounted) {
-        debugPrint(
-          'YouTube Player Error (${widget.videoId}): ${value.error}',
-        );
-        setState(() {
-          _hasError = true;
-        });
-      }
-    });
+      _playerSub = controller.listen((value) {
+        if (value.hasError && !_hasError && mounted) {
+          debugPrint(
+            'YouTube Player Error (${widget.videoId}): ${value.error}',
+          );
+          setState(() {
+            _hasError = true;
+          });
+        }
+      });
+    } catch (_) {
+      // Fallback bila platform WebView tidak tersedia (mis. lingkungan widget test).
+      _controller = null;
+      _hasError = true;
+    }
   }
 
   @override
@@ -78,17 +86,16 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
-      _controller.pauseVideo();
+      _controller?.pauseVideo();
     }
   }
 
   Future<void> _recreateController() async {
     await _playerSub?.cancel();
-    await _controller.close();
+    await _controller?.close();
     if (!mounted) return;
     _initController();
     setState(() {
-      _hasError = false;
       _retryCount++;
     });
   }
@@ -122,7 +129,7 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _playerSub?.cancel();
-    _controller.close();
+    _controller?.close();
     super.dispose();
   }
 
@@ -149,11 +156,11 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
           // Area Video 16:9
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: _hasError
+            child: _hasError || _controller == null
                 ? _buildErrorState()
                 : YoutubePlayer(
                     key: ValueKey('${widget.videoId}_$_retryCount'),
-                    controller: _controller,
+                    controller: _controller!,
                     aspectRatio: 16 / 9,
                   ),
           ),
