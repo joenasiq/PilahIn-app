@@ -39,7 +39,15 @@ final weeklyMissionsProvider = FutureProvider.autoDispose<List<Mission>>((
 final featuredDailyMissionProvider = FutureProvider.autoDispose<Mission?>((
   ref,
 ) async {
-  final missions = await ref.watch(dailyMissionsProvider.future);
+  List<Mission> missions;
+  try {
+    missions = await ref.watch(dailyMissionsProvider.future);
+  } on StateError catch (e) {
+    if (!ref.mounted || e.message.contains('disposed during loading state')) {
+      return null;
+    }
+    rethrow;
+  }
   if (missions.isEmpty) return null;
   for (final mission in missions) {
     if (!mission.isClaimed) return mission;

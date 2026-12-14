@@ -56,7 +56,7 @@ Karena aplikasi **PilahIn** dibangun menggunakan **Flutter (Dart)** dan bukan An
 
 | ID | Modul | Skenario | Langkah | Hasil yang Diharapkan | Status | Referensi / Catatan |
 |---|---|---|---|---|---|---|
-| TC-01 | Autentikasi | Login dengan kredensial benar | 1. Buka aplikasi<br>2. Masukkan `kel5pbl@gmail.com` dan `pilahln123`<br>3. Tekan "Masuk" | Berhasil login dan masuk ke Beranda. | Siap E2E Android | Tercakup di `E2E-03` (`integration_test/app_e2e_test.dart`) & `app_flow_test.dart` (terdampak DEF-01) |
+| TC-01 | Autentikasi | Login dengan kredensial benar | 1. Buka aplikasi<br>2. Masukkan `kel5pbl@gmail.com` dan `Pilahin123`<br>3. Tekan "Masuk" | Berhasil login dan masuk ke Beranda. | Siap E2E Android | Tercakup di `E2E-03` (`integration_test/app_e2e_test.dart`) & `app_flow_test.dart` (terdampak DEF-01) |
 | TC-02 | Autentikasi | Login dengan kredensial salah | 1. Buka aplikasi<br>2. Masukkan email salah dan sandi sembarang<br>3. Tekan "Masuk" | Tampil notifikasi pesan error autentikasi. | Perlu Uji Perangkat | Membutuhkan respons langsung Firebase Auth di Android |
 | TC-03 | Autentikasi | Validasi form login kosong & format salah | 1. Buka aplikasi<br>2. Kosongkan email/password atau isi format salah<br>3. Tekan "Masuk" | Form menampilkan teks peringatan validasi (`Email wajib diisi`, `Kata sandi wajib diisi`, `Format email tidak valid`). | **Lulus (Otomatis)** | `test/features/auth/presentation/login_screen_test.dart` & `E2E-01` |
 | TC-04 | Autentikasi | Masuk sebagai tamu | 1. Buka aplikasi<br>2. Tekan "Masuk Sebagai Tamu" | Masuk ke Beranda dengan mode tamu (profil menampilkan status Tamu). | **Lulus (Otomatis)** | `test/integration/app_flow_test.dart` (Alur 1) & `E2E-02` |

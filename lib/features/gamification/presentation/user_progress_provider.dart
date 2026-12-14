@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../history/domain/history_stats.dart';
 import '../../history/presentation/history_provider.dart';
+import '../../voucher/domain/voucher.dart';
 import '../../voucher/presentation/voucher_provider.dart';
 import '../data/points_ledger_service.dart';
 import '../domain/user_progress.dart';
@@ -15,8 +17,27 @@ final userProgressProvider = FutureProvider.autoDispose<UserProgress>((
 ) async {
   final userId = ref.watch(currentUserIdProvider);
   final isDemoOrGuest = ref.watch(isDemoOrGuestProvider);
-  final stats = await ref.watch(historyStatsProvider.future);
-  final redeemedVouchers = await ref.watch(redeemedVouchersProvider.future);
+
+  HistoryStats stats;
+  List<RedeemedVoucher> redeemedVouchers;
+  try {
+    stats = await ref.watch(historyStatsProvider.future);
+    redeemedVouchers = await ref.watch(redeemedVouchersProvider.future);
+  } on StateError catch (e) {
+    // Saat pengguna berpindah layar / logout ketika provider masih memuat,
+    // Riverpod membatalkan future dengan StateError "was disposed during loading state".
+    if (!ref.mounted || e.message.contains('disposed during loading state')) {
+      return const UserProgress(
+        basePoints: 0,
+        scanPoints: 0,
+        loginPoints: 0,
+        badgePoints: 0,
+        pointsToday: 0,
+      );
+    }
+    rethrow;
+  }
+
   final prefs = ref.watch(sharedPreferencesProvider);
   final ledger = PointsLedgerService(prefs);
 
