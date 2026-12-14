@@ -1,6 +1,6 @@
 class AppConstants {
   static const String demoEmail = 'kel5pbl@gmail.com';
-  static const String demoPassword = 'pilahln123';
+  static const String demoPassword = 'Pilahin123';
   static const String demoDisplayName = 'Kelompok Baiq';
 
   // SharedPreferences Keys

@@ -4,6 +4,7 @@ import '../../../core/firebase/firebase_providers.dart';
 import '../../../core/guest/guest_progress_store.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../gamification/domain/reference_data.dart';
+import '../../gamification/domain/user_progress.dart';
 import '../../gamification/presentation/user_progress_provider.dart';
 import '../data/firebase_home_repository.dart';
 import '../data/guest_home_repository.dart';
@@ -30,7 +31,22 @@ final homeSummaryProvider = FutureProvider.autoDispose<HomeSummary>((
   final user = ref.watch(authControllerProvider).value;
   final repository = ref.watch(homeRepositoryProvider);
   final isDemoOrGuest = ref.watch(isDemoOrGuestProvider);
-  final progress = await ref.watch(userProgressProvider.future);
+  UserProgress progress;
+  try {
+    progress = await ref.watch(userProgressProvider.future);
+  } on StateError catch (e) {
+    if (!ref.mounted || e.message.contains('disposed during loading state')) {
+      progress = const UserProgress(
+        basePoints: 0,
+        scanPoints: 0,
+        loginPoints: 0,
+        badgePoints: 0,
+        pointsToday: 0,
+      );
+    } else {
+      rethrow;
+    }
+  }
 
   final userName = user != null
       ? (user.isGuest ? 'Tamu' : user.displayName)

@@ -91,6 +91,7 @@ void main() {
 
     await tester.tap(find.text('Keluar').last);
     await pumpUntilFound(tester, find.text('Masuk Sebagai Tamu'));
+    await tester.pump(const Duration(milliseconds: 500));
   }
 
   group('PilahIn End-to-End (E2E) Tests', () {
