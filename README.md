@@ -41,7 +41,7 @@ PilahIn adalah aplikasi klasifikasi sampah berbasis Flutter yang membantu penggu
 
 **Akun Demo:**
 - Email: `kel5pbl@gmail.com`
-- Password: `pilahln123`
+- Password: `Pilahin123`
 
 ## Struktur Folder (Feature-First)
 - `lib/core/`: Konstanta (`app_constants.dart`, `ml_config.dart`), tema, rute (`app_router.dart`), enum 12 jenis sampah (`waste_types.dart`), provider Firebase & tamu, serta widget bersama (`main_wrapper.dart`).
