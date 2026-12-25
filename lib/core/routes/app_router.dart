@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../widgets/main_wrapper.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/auth/presentation/register_screen.dart';
 import '../../features/splash/presentation/splash_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
@@ -13,8 +14,9 @@ import '../../features/result/presentation/guidance_screen.dart';
 import '../../features/history/presentation/history_screen.dart';
 import '../../features/scan/domain/classification_result.dart';
 import '../../features/gamification/presentation/mission_screen.dart';
-import '../../features/gamification/presentation/badge_detail_screen.dart';
+import '../../features/profile/presentation/profile_customization_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/voucher/presentation/voucher_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _homeNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'home');
@@ -48,15 +50,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       }
 
       final isAuth = authState.value != null;
-      final isLoggingIn = state.matchedLocation == '/login';
+      final isAuthRoute =
+          state.matchedLocation == '/login' ||
+          state.matchedLocation == '/register';
 
-      // Jika belum login dan tidak sedang di halaman login, arahkan ke login
-      if (!isAuth && !isLoggingIn) {
+      // Jika belum login dan tidak sedang di halaman login/daftar, arahkan ke login
+      if (!isAuth && !isAuthRoute) {
         return '/login';
       }
 
-      // Jika sudah login tapi masih di halaman login, arahkan ke home
-      if (isAuth && isLoggingIn) {
+      // Jika sudah login tapi masih di halaman login/daftar, arahkan ke home
+      if (isAuth && isAuthRoute) {
         return '/home';
       }
 
@@ -68,7 +72,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text('Halaman tidak ditemukan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Text(
+              'Halaman tidak ditemukan',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: () => context.go('/home'),
@@ -83,15 +90,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: '/splash',
         builder: (context, state) => const SplashScreen(),
       ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
-      
-      // Rute tanpa bottom nav (layar detail yang benar-benar fullscreen, jika ada)
-      GoRoute(
-        path: '/badge-detail',
-        builder: (context, state) => const BadgeDetailScreen(),
+        path: '/register',
+        builder: (context, state) => const RegisterScreen(),
       ),
 
       // Rute dengan bottom nav
@@ -110,6 +112,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'riwayat', // /home/riwayat
                     builder: (context, state) => const HistoryScreen(),
+                  ),
+                  GoRoute(
+                    path: 'voucher', // /home/voucher
+                    builder: (context, state) => const VoucherScreen(),
                   ),
                 ],
               ),
@@ -150,6 +156,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'misi', // /profile/misi
                     builder: (context, state) => const MissionScreen(),
+                  ),
+                  GoRoute(
+                    path: 'kustomisasi', // /profile/kustomisasi
+                    builder: (context, state) =>
+                        const ProfileCustomizationScreen(),
                   ),
                 ],
               ),

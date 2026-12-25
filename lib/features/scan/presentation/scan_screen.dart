@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/main_wrapper.dart';
 import '../../../core/theme/app_colors.dart';
+import '../data/scan_image_cropper.dart';
 import 'scan_controller.dart';
 
 class ScanScreen extends ConsumerStatefulWidget {
@@ -19,6 +20,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(currentBottomNavIndexProvider) == 1) {
+        ref.read(scanControllerProvider.notifier).initializeCamera();
+      }
+    });
   }
 
   @override
@@ -36,7 +43,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
         ref.read(scanControllerProvider.notifier).initializeCamera();
       } else if (state == AppLifecycleState.inactive ||
           state == AppLifecycleState.paused) {
-        ref.read(scanControllerProvider.notifier).disposeCamera();
+        ref
+            .read(scanControllerProvider.notifier)
+            .disposeCamera(fromLifecycle: true);
       }
     }
   }
@@ -100,14 +109,18 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     WidgetRef ref,
     ScanState state,
   ) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.grey[200],
-        borderRadius: BorderRadius.circular(24),
+    return Center(
+      child: AspectRatio(
+        aspectRatio: scanAspectRatio,
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.grey[200],
+            borderRadius: BorderRadius.circular(24),
+          ),
+          clipBehavior: Clip.hardEdge,
+          child: _buildPreviewContent(context, ref, state),
+        ),
       ),
-      clipBehavior: Clip.hardEdge,
-      child: _buildPreviewContent(context, ref, state),
     );
   }
 
@@ -185,14 +198,19 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       case ScanStatus.ready:
       case ScanStatus.takingPicture:
         final cameraService = ref.read(scanCameraServiceProvider);
+        // Rasio anak HARUS rasio asli preview kamera, bukan 3:4. Dengan begitu
+        // FittedBox hanya memotong (cover) tanpa meregangkan gambar.
+        final previewAspect =
+            cameraService.previewAspectRatio ?? scanAspectRatio;
         return Stack(
           fit: StackFit.expand,
           children: [
             FittedBox(
               fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
               child: SizedBox(
-                width: 3, // Dummy aspect ratio, FitBox cover will scale it
-                height: 4,
+                width: 1000,
+                height: 1000 / previewAspect,
                 child: cameraService.getPreviewWidget(),
               ),
             ),

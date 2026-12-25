@@ -1,11 +1,11 @@
 {
-    "name": "pilahin_app",
-    "short_name": "pilahin_app",
+    "name": "PilahIn",
+    "short_name": "PilahIn",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "PilahIn - Aplikasi pemilah sampah dengan klasifikasi AI.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

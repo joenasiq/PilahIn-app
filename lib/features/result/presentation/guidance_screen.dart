@@ -10,8 +10,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../scan/domain/classification_result.dart';
 import '../../scan/domain/waste_category.dart';
 import '../data/guidance_content.dart';
-import '../data/guidance_media.dart';
-import 'widgets/guidance_video_card.dart';
+  import 'widgets/guidance_video_card.dart';
+import '../../../core/waste/waste_types.dart';
 
 /// Layar Panduan Pengolahan Sampah per jenis sampah.
 class GuidanceScreen extends ConsumerWidget {
@@ -48,8 +48,6 @@ class GuidanceScreen extends ConsumerWidget {
         ? AppColors.organicGreen
         : AppColors.primaryGreen;
     final iconData = isOrganic ? Icons.eco : Icons.recycling;
-
-    final mediaAsync = ref.watch(guidanceMediaProvider(wasteType));
 
     return Scaffold(
       appBar: AppBar(
@@ -111,30 +109,16 @@ class GuidanceScreen extends ConsumerWidget {
 
                   // 7. Bagian "Cara Pengolahan"
                   Text(
-                    'Cara Pengolahan',
+                    'Contoh Cara Pengolahan',
                     style: Theme.of(context).textTheme.titleLarge
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 16),
 
-                  // Media & Langkah-langkah
-                  mediaAsync.when(
-                    data: (media) =>
-                        _buildGuidanceStepsWithMedia(context, guidance, media),
-                    loading: () => _buildGuidanceStepsWithMedia(
-                      context,
-                      guidance,
-                      const GuidanceMedia(),
-                      isLoadingMedia: true,
-                    ),
-                    error: (error, stackTrace) => _buildGuidanceStepsWithMedia(
-                      context,
-                      guidance,
-                      const GuidanceMedia(),
-                    ),
-                  ),
+                  // Hanya Video Panduan YouTube
+                  _buildGuidanceVideoSection(wasteType),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 4),
 
                   // 8. Dua Kartu "Boleh dilakukan" dan "Hindari" berdampingan tanpa overflow
                   _buildDoAndDontCards(context, guidance),
@@ -143,6 +127,15 @@ class GuidanceScreen extends ConsumerWidget {
                   if (guidance.reuseIdeas.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     _buildReuseIdeasSection(context, guidance.reuseIdeas),
+                  ],
+
+                  // 9b. Bagian "Daur Ulang" sesuai sub-kategori (jika ada)
+                  if (GuidanceContent.getRecycleTips(wasteType).isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _buildRecycleSection(
+                      context,
+                      GuidanceContent.getRecycleTips(wasteType),
+                    ),
                   ],
 
                   const SizedBox(height: 24),
@@ -358,105 +351,22 @@ class GuidanceScreen extends ConsumerWidget {
     );
   }
 
-  /// Langkah-langkah Pengolahan Lengkap dengan Slot Media
-  Widget _buildGuidanceStepsWithMedia(
-    BuildContext context,
-    WasteGuidance guidance,
-    GuidanceMedia media, {
-    bool isLoadingMedia = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Kartu Video Panduan di bagian atas
-        if (media.hasVideo)
-          GuidanceVideoCard(
-            videoPath: media.videoPath!,
-            posterPath: media.posterPath,
-          )
-        else if (AppConstants.showMediaPlaceholders)
-          _buildVideoPlaceholder()
-        else
-          const SizedBox.shrink(),
+  /// Menampilkan kartu video panduan YouTube tanpa daftar langkah bernomor.
+  Widget _buildGuidanceVideoSection(WasteType wasteType) {
+    final youtubeVideo = GuidanceContent.getYoutubeVideo(wasteType);
 
-        // Langkah-langkah bernomor
-        ...List.generate(guidance.steps.length, (index) {
-          final stepNumber = index + 1;
-          final step = guidance.steps[index];
-          final stepImagePath = media.getStepImage(stepNumber);
+    if (youtubeVideo != null) {
+      return GuidanceVideoCard(
+        videoId: youtubeVideo.videoId,
+        title: youtubeVideo.title,
+      );
+    }
 
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 20.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Lingkaran angka biru
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: Colors.blue.withAlpha(25),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Center(
-                        child: Text(
-                          '$stepNumber',
-                          style: const TextStyle(
-                            color: Colors.blue,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            step.title,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            step.description,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[700],
-                              height: 1.35,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+    if (AppConstants.showMediaPlaceholders) {
+      return _buildVideoPlaceholder();
+    }
 
-                // Foto Langkah N atau Placeholder
-                Padding(
-                  padding: const EdgeInsets.only(left: 40.0, top: 10.0),
-                  child: stepImagePath != null
-                      ? _buildStepImageThumbnail(
-                          context,
-                          stepImagePath,
-                          step.title,
-                        )
-                      : (AppConstants.showMediaPlaceholders
-                            ? _buildStepImagePlaceholder()
-                            : const SizedBox.shrink()),
-                ),
-              ],
-            ),
-          );
-        }),
-      ],
-    );
+    return const SizedBox.shrink();
   }
 
   /// Placeholder halus untuk video saat media belum tersedia
@@ -484,125 +394,6 @@ class GuidanceScreen extends ConsumerWidget {
     );
   }
 
-  /// Placeholder halus untuk foto langkah saat media belum tersedia
-  Widget _buildStepImagePlaceholder() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.photo_outlined, size: 16, color: Colors.grey.shade400),
-          const SizedBox(width: 8),
-          Text(
-            'Foto langkah belum tersedia',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Thumbnail foto langkah dengan interaksi zoom fullscreen
-  Widget _buildStepImageThumbnail(
-    BuildContext context,
-    String imagePath,
-    String title,
-  ) {
-    return GestureDetector(
-      onTap: () => _showFullscreenImageViewer(context, imagePath, title),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          children: [
-            Image.asset(
-              imagePath,
-              height: 160,
-              width: double.infinity,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Container(
-                height: 120,
-                color: Colors.grey.shade200,
-                child: const Center(
-                  child: Icon(Icons.broken_image, color: Colors.grey),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 8,
-              right: 8,
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.black.withAlpha(150),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.zoom_in, color: Colors.white, size: 16),
-                    SizedBox(width: 4),
-                    Text(
-                      'Ketuk untuk perbesar',
-                      style: TextStyle(color: Colors.white, fontSize: 10),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Tampilan Layar Penuh dengan InteractiveViewer
-  void _showFullscreenImageViewer(
-    BuildContext context,
-    String imagePath,
-    String title,
-  ) {
-    showDialog(
-      context: context,
-      useSafeArea: false,
-      builder: (ctx) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.black87,
-          iconTheme: const IconThemeData(color: Colors.white),
-          title: Text(
-            title,
-            style: const TextStyle(color: Colors.white, fontSize: 16),
-          ),
-          leading: IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-        ),
-        body: Center(
-          child: InteractiveViewer(
-            minScale: 0.5,
-            maxScale: 4.0,
-            child: Image.asset(
-              imagePath,
-              fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) => const Center(
-                child: Icon(
-                  Icons.broken_image,
-                  color: Colors.white54,
-                  size: 64,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   /// Kartu "Boleh dilakukan" dan "Hindari" berdampingan tanpa overflow di layar sempit
   Widget _buildDoAndDontCards(BuildContext context, WasteGuidance guidance) {
@@ -734,6 +525,62 @@ class GuidanceScreen extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+
+  /// Bagian "Daur Ulang" sesuai sub-kategori sampah.
+  Widget _buildRecycleSection(BuildContext context, List<String> tips) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.recycling, color: Colors.blue.shade700, size: 22),
+            const SizedBox(width: 8),
+            Text(
+              'Daur Ulang',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...tips.map(
+          (tip) => Container(
+            margin: const EdgeInsets.only(bottom: 8.0),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.blue.shade100),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, right: 10),
+                  child: Icon(
+                    Icons.autorenew,
+                    size: 16,
+                    color: Colors.blue.shade700,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    tip,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.blue.shade900,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -7,13 +7,16 @@ import 'package:go_router/go_router.dart';
 import '../../scan/presentation/classification_controller.dart';
 import '../../scan/domain/waste_category.dart';
 import '../../scan/domain/classification_result.dart';
+import '../../scan/data/scan_image_cropper.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/ml_config.dart';
+import '../../../core/audio/app_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../gamification/domain/points_policy.dart';
+import '../../gamification/presentation/widgets/streak_reward_dialog.dart';
 import '../data/guidance_content.dart';
 import '../../history/presentation/history_provider.dart';
 import 'widgets/eco_impact_card.dart';
-import 'widgets/point_reward_dialog.dart';
-import 'widgets/animated_reward_badge.dart';
 
 class ResultScreen extends ConsumerStatefulWidget {
   final String? imagePath;
@@ -25,11 +28,15 @@ class ResultScreen extends ConsumerStatefulWidget {
 }
 
 class _ResultScreenState extends ConsumerState<ResultScreen> {
-  bool _hasShownCelebration = false;
+  ScanPointResult? _pointResult;
+  int selectedObjectIndex = 0;
+  double? _imageAspect; // lebar / tinggi gambar asli
+  ClassificationResult? _lastSavedResult;
 
   @override
   void initState() {
     super.initState();
+    _loadImageAspect();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (widget.imagePath != null) {
         ref
@@ -39,15 +46,53 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     });
   }
 
+  void _loadImageAspect() {
+    final path = widget.imagePath;
+    if (path == null) return;
+    final stream = FileImage(File(path)).resolve(const ImageConfiguration());
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, _) {
+        final w = info.image.width.toDouble();
+        final h = info.image.height.toDouble();
+        stream.removeListener(listener);
+        if (mounted && h > 0) setState(() => _imageAspect = w / h);
+      },
+      onError: (_, _) => stream.removeListener(listener),
+    );
+    stream.addListener(listener);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<AsyncValue<ClassificationResult?>>(
       classificationControllerProvider,
       (previous, next) {
         if (next is AsyncData && next.value != null) {
+          if (identical(_lastSavedResult, next.value)) return;
+          _lastSavedResult = next.value;
+          setState(() => selectedObjectIndex = 0);
           ref
               .read(historyNotifierProvider.notifier)
               .saveScanToHistory(next.value!)
+              .then((outcome) async {
+                if (!context.mounted) return;
+                setState(() => _pointResult = outcome.points);
+
+                // Suara poin diputar di sini, bukan di PointRewardDialog:
+                // dialog itu hanya terbuka saat chip reward diketuk.
+                if (outcome.points.points > 0) {
+                  AppSoundService.play(AppSound.pointsUp);
+                }
+
+                // Rayakan streak yang bertambah (termasuk scan pertama).
+                if (!AppConstants.gamificationEnabled) return;
+                if (!outcome.streak.increased) return;
+                await StreakRewardDialog.show(
+                  context,
+                  streakDays: outcome.streak.current,
+                );
+              })
               .catchError((e) {
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -58,19 +103,6 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                 );
               });
 
-          // Tampilkan animasi reward poin jika fitur poin aktif setelah proses pemindaian selesai
-          if (previous is AsyncLoading &&
-              !_hasShownCelebration &&
-              MlConfig.showScanPoints) {
-            _hasShownCelebration = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!context.mounted) return;
-              PointRewardDialog.show(
-                context,
-                pointsEarned: MlConfig.scanPointsReward,
-              );
-            });
-          }
         }
       },
     );
@@ -122,6 +154,40 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
         },
         error: (err, stack) => _buildErrorView(context),
         loading: () => _buildLoadingView(),
+      ),
+    );
+  }
+
+  Widget _buildPointChip() {
+    final pointResult = _pointResult;
+    final text = pointResult?.message ?? 'Menghitung poin...';
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.blue.shade50,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.blue.shade200),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.auto_awesome, color: Colors.blue, size: 16),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                text,
+                style: const TextStyle(
+                  color: Colors.blue,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -178,8 +244,224 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     );
   }
 
-  Widget _buildResultView(BuildContext context, ClassificationResult result) {
+  Widget _buildImageFallback() {
+    return Container(
+      height: 250,
+      color: Colors.grey[300],
+      child: const Icon(Icons.broken_image, size: 64, color: Colors.grey),
+    );
+  }
+
+  Widget _buildImageWithBoxes(
+    List<ClassificationResult> detections,
+    int selectedIndex,
+  ) {
+    final file = File(widget.imagePath!);
+    final aspect =
+        (detections.isNotEmpty ? detections.first.imageAspectRatio : null) ??
+        _imageAspect;
+
+    Widget decorate(Widget child) => Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(25),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(borderRadius: BorderRadius.circular(16), child: child),
+    );
+
+    // Ukuran gambar belum diketahui / gagal dibaca: tampilan lama.
+    if (aspect == null) {
+      return decorate(
+        Image.file(
+          file,
+          height: 250,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => _buildImageFallback(),
+        ),
+      );
+    }
+
+    return decorate(
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final maxW = constraints.maxWidth;
+          // Foto sudah 3:4; batas tinggi mengikuti lebar agar mengisi penuh.
+          final maxH = maxW / scanAspectRatio;
+          var w = maxW;
+          var h = w / aspect;
+          if (h > maxH) {
+            h = maxH;
+            w = h * aspect;
+          }
+          return Container(
+            width: double.infinity,
+            color: Colors.black,
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: w,
+              height: h,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.file(
+                    file,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _buildImageFallback(),
+                  ),
+                  // Kotak terpilih digambar terakhir agar border & badge-nya di atas.
+                  // Jika objek terbaik memiliki confidence < 0.20 (non-sampah),
+                  // jangan gambar kotak bounding box palsu di atas foto.
+                  if (detections.isNotEmpty &&
+                      detections.first.confidence >= 0.20) ...[
+                    for (final pass in [false, true])
+                      for (var i = 0; i < detections.length; i++)
+                        if (detections[i].boundingBox != null &&
+                            detections[i].confidence >= 0.20 &&
+                            (i == selectedIndex) == pass)
+                          _buildBox(detections[i], i, pass, w, h),
+                    // Label diposisikan terpisah dan di-clamp terhadap batas
+                    // foto agar label kotak kecil/dekat tepi tetap terbaca penuh.
+                    for (final pass in [false, true])
+                      for (var i = 0; i < detections.length; i++)
+                        if (detections[i].boundingBox != null &&
+                            detections[i].confidence >= 0.25 &&
+                            (i == selectedIndex) == pass)
+                          _buildBoxLabel(detections[i], i, pass, w, h),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildBox(
+    ClassificationResult d,
+    int index,
+    bool selected,
+    double w,
+    double h,
+  ) {
+    final box = d.boundingBox!;
+    // Fallback sangat tidak yakin (mis. foto bukan sampah): kotak oranye tipis.
+    final weak = d.confidence < 0.25;
+    return Positioned(
+      left: (box.left * w).clamp(0.0, w),
+      top: (box.top * h).clamp(0.0, h),
+      width: (box.width * w).clamp(8.0, w),
+      height: (box.height * h).clamp(8.0, h),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => selectedObjectIndex = index),
+        child: Container(
+          decoration: BoxDecoration(
+            color: weak
+                ? null
+                : (selected ? const Color(0xFF39FF14).withAlpha(36) : null),
+            border: Border.all(
+              color: weak
+                  ? Colors.orange.withAlpha(140)
+                  : (selected ? const Color(0xFF39FF14) : Colors.yellowAccent),
+              width: weak ? 1.2 : (selected ? 3.0 : 2.0),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBoxLabel(
+    ClassificationResult d,
+    int index,
+    bool selected,
+    double w,
+    double h,
+  ) {
+    final box = d.boundingBox!;
+    final text = selected
+        ? '${index + 1}. ${d.wasteType.displayName} '
+              '${(d.confidence * 100).toStringAsFixed(0)}%'
+        : '${index + 1}';
+    // Perkiraan lebar badge agar tidak keluar batas kanan/atas foto.
+    final estWidth = (text.length * 6.8 + 14.0).clamp(24.0, w);
+    const estHeight = 20.0;
+    final left = (box.left * w).clamp(0.0, (w - estWidth).clamp(0.0, w));
+    final preferredTop = box.top * h - estHeight;
+    final top = (preferredTop >= 0 ? preferredTop : box.top * h).clamp(
+      0.0,
+      (h - estHeight).clamp(0.0, h),
+    );
+
+    return Positioned(
+      left: left,
+      top: top,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => selectedObjectIndex = index),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: w),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFF39FF14) : Colors.yellowAccent,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.black,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildObjectChips(
+    List<ClassificationResult> detections,
+    int selectedIndex,
+  ) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        for (var i = 0; i < detections.length; i++)
+          ChoiceChip(
+            label: Text(
+              detections[i].confidence < 0.20
+                  ? 'Objek sampah belum terdeteksi jelas '
+                        '(${(detections[i].confidence * 100).toStringAsFixed(1)}%)'
+                  : '${i + 1}. ${detections[i].wasteType.displayName} '
+                        '(${(detections[i].confidence * 100).toStringAsFixed(1)}%)',
+            ),
+            selected: i == selectedIndex,
+            selectedColor: AppColors.primaryGreen.withAlpha(60),
+            onSelected: (_) => setState(() => selectedObjectIndex = i),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildResultView(BuildContext context, ClassificationResult primary) {
     final theme = Theme.of(context);
+    final detections = primary.detections;
+    final selectedIndex = selectedObjectIndex.clamp(0, detections.length - 1);
+    final result = detections[selectedIndex];
     final isOrganic = result.category == WasteCategory.organik;
 
     final categoryName = isOrganic ? 'Organik' : 'Anorganik';
@@ -196,59 +478,43 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Gambar
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withAlpha(25),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Image.file(
-                File(widget.imagePath!),
-                height: 250,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  height: 250,
-                  color: Colors.grey[300],
-                  child: const Icon(
-                    Icons.broken_image,
-                    size: 64,
-                    color: Colors.grey,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          // Gambar + bounding box objek terdeteksi
+          _buildImageWithBoxes(detections, selectedIndex),
+          if (detections.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _buildObjectChips(detections, selectedIndex),
+          ],
           const SizedBox(height: 24),
-
-          // Poin Pemindaian (Jika aktif)
+          // Poin Pemindaian (Jika aktif) — poin aktual sesuai aturan
           if (MlConfig.showScanPoints) ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: AnimatedRewardBadge(points: MlConfig.scanPointsReward),
-            ),
+            _buildPointChip(),
             const SizedBox(height: 16),
           ],
 
-          // Kategori dan Confidence
+          // Klasifikasi tingkat 1 (kategori) dan confidence
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                categoryName,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.bold,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Kategori',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.grey.shade600,
+                      fontSize: 12,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  Text(
+                    categoryName,
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ),
               Text(
                 '$confPercent%',
@@ -279,14 +545,14 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Baris Jenis Sampah & Tag B3
+          // Sub-kategori (klasifikasi tingkat 2) & Tag B3
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
             runSpacing: 8,
             children: [
               Text(
-                'Jenis sampah',
+                'Sub-kategori',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: Colors.grey.shade600,
                   fontSize: 13,
@@ -308,9 +574,11 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                     Icon(result.wasteType.icon, size: 16, color: color),
                     const SizedBox(width: 6),
                     Text(
-                      result.isUncertain
-                          ? 'Mungkin: ${result.wasteType.displayName}'
-                          : result.wasteType.displayName,
+                      result.confidence < 0.15
+                          ? 'Belum terdeteksi jelas (Mungkin: ${result.wasteType.displayName})'
+                          : (result.isUncertain
+                              ? 'Mungkin: ${result.wasteType.displayName}'
+                              : result.wasteType.displayName),
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,

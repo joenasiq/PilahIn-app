@@ -1,17 +1,20 @@
-import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
+import 'dart:async';
 
-/// Kartu pemutar video panduan pengolahan sampah.
-/// Mendukung poster, kontrol putar/jeda, progress bar,
-/// penanganan loading/error, dan pause otomatis saat background/dispose.
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+/// Kartu pemutar video YouTube panduan pengolahan sampah.
+/// Mendukung embed 16:9, tombol Buka di YouTube, fallback thumbnail saat error,
+/// dan pause otomatis saat aplikasi masuk background/dispose.
 class GuidanceVideoCard extends StatefulWidget {
-  final String videoPath;
-  final String? posterPath;
+  final String videoId;
+  final String title;
 
   const GuidanceVideoCard({
     super.key,
-    required this.videoPath,
-    this.posterPath,
+    required this.videoId,
+    required this.title,
   });
 
   @override
@@ -20,80 +23,106 @@ class GuidanceVideoCard extends StatefulWidget {
 
 class _GuidanceVideoCardState extends State<GuidanceVideoCard>
     with WidgetsBindingObserver {
-  VideoPlayerController? _controller;
-  bool _isInitialized = false;
-  bool _isLoading = false;
+  late YoutubePlayerController _controller;
+  StreamSubscription<YoutubePlayerValue>? _playerSub;
   bool _hasError = false;
-  bool _showControls = true;
+  int _retryCount = 0;
+
+  String get _thumbnailUrl =>
+      'https://img.youtube.com/vi/${widget.videoId}/hqdefault.jpg';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Jika tidak ada poster, inisialisasi controller langsung agar menampilkan frame pertama
-    if (widget.posterPath == null) {
-      _initController(autoPlay: false);
+    _initController();
+  }
+
+  void _initController() {
+    _controller = YoutubePlayerController.fromVideoId(
+      videoId: widget.videoId,
+      autoPlay: false,
+      params: const YoutubePlayerParams(
+        // Wajib di Android WebView agar tidak terkena YouTube Error 152 / 153
+        origin: 'https://www.youtube-nocookie.com',
+        showControls: true,
+        showFullscreenButton: true,
+        mute: false,
+        enableCaption: true,
+        captionLanguage: 'id',
+        strictRelatedVideos: true,
+      ),
+    );
+
+    _playerSub = _controller.listen((value) {
+      if (value.hasError && !_hasError && mounted) {
+        debugPrint(
+          'YouTube Player Error (${widget.videoId}): ${value.error}',
+        );
+        setState(() {
+          _hasError = true;
+        });
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant GuidanceVideoCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoId != widget.videoId) {
+      _recreateController();
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
-      if (_controller != null && _controller!.value.isPlaying) {
-        _controller!.pause();
-      }
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _controller.pauseVideo();
     }
   }
 
-  Future<void> _initController({required bool autoPlay}) async {
-    if (_controller != null) return;
+  Future<void> _recreateController() async {
+    await _playerSub?.cancel();
+    await _controller.close();
+    if (!mounted) return;
+    _initController();
     setState(() {
-      _isLoading = true;
       _hasError = false;
+      _retryCount++;
     });
+  }
 
+  Future<void> _openInYoutube() async {
+    final uri = Uri.parse('https://www.youtube.com/watch?v=${widget.videoId}');
     try {
-      final controller = VideoPlayerController.asset(widget.videoPath);
-      _controller = controller;
-      await controller.initialize();
-      controller.addListener(() {
-        if (mounted) setState(() {});
-      });
-      if (autoPlay) {
-        await controller.play();
-      }
-      if (mounted) {
-        setState(() {
-          _isInitialized = true;
-          _isLoading = false;
-        });
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tidak dapat membuka tautan YouTube.'),
+          ),
+        );
       }
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _hasError = true;
-          _isLoading = false;
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal membuka aplikasi atau tautan YouTube.'),
+          ),
+        );
       }
-    }
-  }
-
-  void _togglePlayPause() {
-    if (_controller == null) {
-      _initController(autoPlay: true);
-      return;
-    }
-    if (_controller!.value.isPlaying) {
-      _controller!.pause();
-    } else {
-      _controller!.play();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller?.dispose();
+    _playerSub?.cancel();
+    _controller.close();
     super.dispose();
   }
 
@@ -113,206 +142,140 @@ class _GuidanceVideoCardState extends State<GuidanceVideoCard>
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: AspectRatio(
-        aspectRatio: _isInitialized && _controller != null && _controller!.value.aspectRatio > 0
-            ? _controller!.value.aspectRatio
-            : 16 / 9,
-        child: _buildContent(context),
-      ),
-    );
-  }
-
-  Widget _buildContent(BuildContext context) {
-    if (_hasError) {
-      return Container(
-        color: Colors.grey.shade900,
-        padding: const EdgeInsets.all(16),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.orangeAccent, size: 36),
-              const SizedBox(height: 8),
-              const Text(
-                'Gagal memuat video panduan',
-                style: TextStyle(color: Colors.white, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () {
-                  _controller?.dispose();
-                  _controller = null;
-                  _initController(autoPlay: true);
-                },
-                icon: const Icon(Icons.refresh, size: 16, color: Colors.white),
-                label: const Text('Coba Lagi', style: TextStyle(color: Colors.white)),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_isLoading) {
-      return Container(
-        color: Colors.black87,
-        child: const Center(
-          child: CircularProgressIndicator(color: Colors.white),
-        ),
-      );
-    }
-
-    // Tampilkan poster jika belum diinisialisasi
-    if (!_isInitialized && widget.posterPath != null) {
-      return Stack(
-        fit: StackFit.expand,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Image.asset(
-            widget.posterPath!,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) => Container(
-              color: Colors.grey.shade900,
-              child: const Icon(Icons.video_library, color: Colors.white54, size: 48),
-            ),
-          ),
-          Container(color: Colors.black38),
-          Center(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => _initController(autoPlay: true),
-                borderRadius: BorderRadius.circular(32),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withAlpha(220),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withAlpha(60),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
+          // Area Video 16:9
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: _hasError
+                ? _buildErrorState()
+                : YoutubePlayer(
+                    key: ValueKey('${widget.videoId}_$_retryCount'),
+                    controller: _controller,
+                    aspectRatio: 16 / 9,
                   ),
-                  child: const Icon(Icons.play_arrow, color: Colors.white, size: 36),
-                ),
-              ),
-            ),
           ),
-          Positioned(
-            bottom: 12,
-            left: 14,
+
+          // Bar Bawah: Judul Video + Tombol Buka di YouTube
+          Container(
+            color: Colors.grey.shade900,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
-              children: const [
-                Icon(Icons.play_circle_outline, color: Colors.white70, size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Putar Video Panduan',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+              children: [
+                const Icon(
+                  Icons.play_circle_outline,
+                  color: Colors.white70,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _openInYoutube,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.redAccent.shade100,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.open_in_new, size: 15),
+                  label: const Text(
+                    'YouTube',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
         ],
-      );
-    }
-
-    if (_isInitialized && _controller != null) {
-      final isPlaying = _controller!.value.isPlaying;
-
-      return GestureDetector(
-        onTap: () {
-          setState(() {
-            _showControls = !_showControls;
-          });
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            VideoPlayer(_controller!),
-            // Kontrol Overlay
-            if (_showControls || !isPlaying)
-              AnimatedOpacity(
-                opacity: _showControls || !isPlaying ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: Container(
-                  color: Colors.black45,
-                  child: Stack(
-                    children: [
-                      // Tombol Tengah Play / Pause
-                      Center(
-                        child: IconButton(
-                          iconSize: 52,
-                          icon: Icon(
-                            isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
-                            color: Colors.white,
-                          ),
-                          onPressed: _togglePlayPause,
-                        ),
-                      ),
-                      // Bar Bawah
-                      Positioned(
-                        bottom: 0,
-                        left: 0,
-                        right: 0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                              colors: [Colors.black87, Colors.transparent],
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              VideoProgressIndicator(
-                                _controller!,
-                                allowScrubbing: true,
-                                padding: const EdgeInsets.symmetric(vertical: 4),
-                                colors: const VideoProgressColors(
-                                  playedColor: Colors.blue,
-                                  bufferedColor: Colors.white38,
-                                  backgroundColor: Colors.white24,
-                                ),
-                              ),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    _formatDuration(_controller!.value.position),
-                                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                                  ),
-                                  Text(
-                                    _formatDuration(_controller!.value.duration),
-                                    style: const TextStyle(color: Colors.white70, fontSize: 11),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      color: Colors.grey.shade900,
-      child: const Center(child: CircularProgressIndicator(color: Colors.white)),
+      ),
     );
   }
 
-  String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
+  /// Tampilan fallback dengan thumbnail YouTube asli jika embed dibatasi
+  Widget _buildErrorState() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.network(
+          _thumbnailUrl,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(color: Colors.grey.shade900),
+        ),
+        Container(color: Colors.black.withAlpha(175)),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Video tidak dapat diputar langsung di aplikasi',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: _openInYoutube,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red.shade600,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                      ),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                      label: const Text('Tonton di YouTube'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _recreateController,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white54),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Coba Lagi'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
